@@ -44,7 +44,7 @@ export function ListboxRootFeatureProvider(props: ListboxRootFeatureProvider.Pro
   const features = React.useMemo(() => [...parentFeatures, feature], [parentFeatures, feature]);
 
   // A provider without children can't wrap a root, so inside a root it's misplaced.
-  const insideRoot = React.useContext(ListboxRootContext) !== null;
+  const insideRoot = React.useContext(ListboxRootContext) !== undefined;
   const childlessInsideRoot = insideRoot && children == null;
   React.useEffect(() => {
     if (process.env.NODE_ENV !== 'production' && childlessInsideRoot) {

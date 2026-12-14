@@ -1,5 +1,5 @@
 import { expectType } from '#test-utils';
-import { Draggable } from '@base-ui/react/draggable';
+import type { Draggable } from '@base-ui/react/draggable';
 
 type Payload = { id: string };
 type TargetPayload = { index: number };
@@ -261,39 +261,15 @@ expectType<Draggable.Viewport.DragScrollDirection, (typeof ViewportDragScroll)['
 expectType<Draggable.Input, (typeof ViewportDragScroll)['input']>(ViewportDragScroll.input);
 expectType<HTMLElement, (typeof ViewportDragScroll)['element']>(ViewportDragScroll.element);
 
-const preview = (parameters: Draggable.Preview.RenderParameters<Payload, DragData>) => {
-  expectType<Payload, typeof parameters.source.payload>(parameters.source.payload);
-  expectType<DragData | undefined, typeof parameters.source.dragData>(parameters.source.dragData);
-  expectType<Draggable.LocationHistory, typeof parameters.location>(parameters.location);
-  return null;
-};
-const previewProps: Draggable.Preview.Props<Payload, DragData> = {
-  kind: Draggable.createKind<Payload, DragData>('preview'),
-  children: preview,
-};
-void previewProps;
-
-// Typed drag data alone selects the typed props, like the component's own overload.
-const dataOnlyPreviewProps: Draggable.Preview.Props<unknown, DragData> = {
-  kind: Draggable.createKind<unknown, DragData>('data-only-preview'),
-  children: (parameters) => {
-    expectType<DragData | undefined, typeof parameters.source.dragData>(parameters.source.dragData);
-    return null;
-  },
-};
-void dataOnlyPreviewProps;
-
 declare const source: Draggable.Root.Record<Payload, DragData>;
 declare const target: Draggable.Target.Record<TargetPayload, TargetDragData>;
-// @ts-expect-error Payload writes must use updatePayload.
+// @ts-expect-error The payload follows the `payload` prop and is read-only.
 source.payload = { id: 'changed' };
 // @ts-expect-error Drag data writes must use updateDragData.
 source.dragData = { offset: 1 };
-// @ts-expect-error Payload writes must use updatePayload.
+// @ts-expect-error The payload follows the `payload` prop and is read-only.
 target.payload = { index: 1 };
 // @ts-expect-error Drag data writes must use updateDragData.
 target.dragData = { entered: true };
-source.updatePayload({ id: 'changed' });
 source.updateDragData({ offset: 1 });
-target.updatePayload({ index: 1 });
 target.updateDragData({ entered: true });

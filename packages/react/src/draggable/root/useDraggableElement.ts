@@ -7,31 +7,14 @@ import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
 import { warn } from '@base-ui/utils/warn';
 import { refreshDragSource } from '../../utils/drag-and-drop/dragSource';
 import { useRegisterSource } from '../../utils/drag-and-drop/useRegisterSource';
-import { syncParticipantPayload } from '../../utils/drag-and-drop/participantData';
-import { createDragPreviewHandle } from '../preview/dragPreviewDeclaration';
-import type { DragPreviewHandle } from '../preview/dragPreviewDeclaration';
-import type {
-  RegisterSourceParameters,
-  RegisterTargetParameters,
-} from '../../utils/drag-and-drop/registrationTypes';
-import type {
-  CollisionParticipant,
-  DraggableCollisionContextValue,
-} from '../collision-provider/DraggableCollisionContext';
-import type { DraggableRootRecord } from './DraggableRoot';
-import { dragSessionStore, dragSourceStore } from '../../utils/drag-and-drop/dragSessionStore';
+import { createRootDragStore } from '../../utils/drag-and-drop/synthetic/syntheticPreview';
+import type { RootDrag } from '../../utils/drag-and-drop/synthetic/syntheticPreview';
+import type { RegisterSourceParameters } from '../../utils/drag-and-drop/registrationTypes';
 import { useRegistrationRef } from '../../utils/drag-and-drop/useRegistrationRef';
-import { settlingSourcesStore } from '../../utils/drag-and-drop/settlingSources';
 
-// Reads the element from the ref at selection time, so `dragging` follows a node a
-// virtualizer swaps. Module-scoped so `useStore` stays on its fast path.
-type ElementRef = { readonly current: Element | null };
-function selectIsDragging(source: DraggableRootRecord | null, r: ElementRef): boolean {
-  return source?.element === r.current;
-}
-
-function selectIsSettling(sources: ReadonlySet<Element>, r: ElementRef): boolean {
-  return r.current !== null && sources.has(r.current);
+// Module-scoped so `useStore` stays on its fast path.
+function selectRootDrag(drag: RootDrag): RootDrag {
+  return drag;
 }
 
 /**
@@ -41,16 +24,11 @@ function selectIsSettling(sources: ReadonlySet<Element>, r: ElementRef): boolean
  */
 export function useDraggableElement<TPayload = undefined, TDragData = unknown>(
   parameters: RegisterSourceParameters<TPayload, TDragData>,
-  collisionOptions?: {
-    context: DraggableCollisionContextValue;
-    payload: unknown;
-    snap?: RegisterTargetParameters<TPayload, unknown, TDragData>['snap'] | undefined;
-    enabled: boolean;
-    element?: ((element: HTMLElement) => HTMLElement) | undefined;
-  },
-): UseDraggableElementReturnValue<TPayload, TDragData> {
+): UseDraggableElementReturnValue {
   const registerSource = useRegisterSource();
-  const payloadOwner = useRefWithInit(() => ({})).current;
+  // Where this Root's drags publish their phase and preview. Registered with the element,
+  // it also identifies this Root to its drag across a node swap.
+  const dragStore = useRefWithInit(createRootDragStore).current;
   const elementRef = React.useRef<HTMLElement | null>(null);
   // Apply the committed parameters after every commit, as `manager.refresh` does
   // (see `refreshDragSource`). It only acts on real changes. Layout effects run after
@@ -69,85 +47,34 @@ export function useDraggableElement<TPayload = undefined, TDragData = unknown>(
     () => () => attachedHandlesRef.current[0] ?? null,
   ).current;
 
-  const previewHandle = useRefWithInit(createDragPreviewHandle<TPayload, TDragData>).current;
-
-  // Both accessors keep one identity, since the engine compares parameters field by field.
+  // The accessor keeps one identity, since the engine compares parameters field by field.
   const internalParameters: RegisterSourceParameters<TPayload, TDragData> = {
     ...parameters,
     handle: getAttachedHandle,
-    preview: previewHandle.preview,
   };
-  const options = { parameters: internalParameters, collision: collisionOptions };
-  const getOptions = useStableCallback(() => options);
+  const getParameters = useStableCallback(() => internalParameters);
 
-  const registrationRef = useRegistrationRef<HTMLElement>((element) => {
-    const unregisterSource = registerSource<TPayload, TDragData>(
-      element,
-      () => getOptions().parameters,
-      payloadOwner,
-    );
-    const collisionConfig = getOptions().collision;
-    if (!collisionConfig?.enabled) {
-      return unregisterSource;
-    }
-    // Rebuilt only after a render, so the provider can reuse its registration for this
-    // participant across frames (see `DraggableCollisionProvider`).
-    let lastCollisionOptions: typeof options | null = null;
-    let participant: CollisionParticipant | null = null;
-    const unregisterCollision = collisionConfig.context.register(
-      collisionConfig.element?.(element) ?? element,
-      () => {
-        const currentOptions = getOptions();
-        if (participant !== null && currentOptions === lastCollisionOptions) {
-          return participant;
-        }
-        lastCollisionOptions = currentOptions;
-        const collision = currentOptions.collision;
-        const kindId = currentOptions.parameters.kind.id;
-        participant = {
-          kind: currentOptions.parameters.kind,
-          // The Root's payload store, so a source's `updatePayload()` reaches the group.
-          get payload() {
-            return syncParticipantPayload(payloadOwner, kindId, collision?.payload).payload;
-          },
-          // The cast holds because the provider disables participants of another kind.
-          snap: collision?.snap as CollisionParticipant['snap'],
-          // A disabled source is still a destination. Only `collision={false}` opts out.
-          disabled: !collision?.enabled,
-        };
-        return participant;
-      },
-      element,
-    );
-    return () => {
-      try {
-        unregisterCollision();
-      } finally {
-        unregisterSource();
-      }
-    };
-  });
+  const registrationRef = useRegistrationRef<HTMLElement>((element) =>
+    registerSource<TPayload, TDragData>(element, getParameters, dragStore),
+  );
 
   // Stable merged ref for `elementRef` and the engine registration. A node swapped in
   // mid-drag takes over the drag when it registers (see `retargetPreviewSource`).
   const ref = useRefWithInit(() => (node: HTMLElement | null) => {
+    if (process.env.NODE_ENV !== 'production') {
+      // A node swap detaches the old node first, so a second node arriving while
+      // one is attached means two Triggers share this ref.
+      if (node && elementRef.current && node !== elementRef.current) {
+        warn(
+          'A Draggable.Root contains more than one mounted Draggable.Trigger. ' +
+            'Only the last one is registered, and unmounting either unregisters it, ' +
+            'so the others are inert and look broken. ' +
+            'Render a single Trigger per Root, wrapping each item in its own Draggable.Root.',
+        );
+      }
+    }
     elementRef.current = node;
     registrationRef(node);
-  }).current;
-
-  // Set when a re-registration was skipped because this element was the active
-  // source. It runs once `dragging` turns false.
-  const pendingReconcileRef = React.useRef(false);
-
-  // A collision provider change registers the source and its participant again.
-  // Mid-gesture, that would restore `user-select` and `touch-action` and drop the
-  // iOS touchmove guard, so it waits until the drag ends.
-  const reconcile = useRefWithInit(() => () => {
-    if (dragSessionStore.state?.source.element === elementRef.current) {
-      pendingReconcileRef.current = true;
-      return;
-    }
-    registrationRef(elementRef.current);
   }).current;
 
   // Refreshes the gesture setup itself, since a handle can attach or detach without
@@ -174,56 +101,24 @@ export function useDraggableElement<TPayload = undefined, TDragData = unknown>(
     };
   }).current;
 
-  const isFirstReconcile = React.useRef(true);
-  useIsoLayoutEffect(() => {
-    if (isFirstReconcile.current) {
-      // The registration ref callback already registered on mount.
-      isFirstReconcile.current = false;
-      return;
-    }
-    reconcile();
-    // `reconcile` is stable. `collision.element` is left out because it's often an
-    // inline arrow, and re-registering on every render would reset the hovered target
-    // mid-drag. It's read once, at registration.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [collisionOptions?.context, collisionOptions?.enabled]);
-
-  const dragging = useStore(dragSourceStore, selectIsDragging, elementRef);
-  const settling = useStore(settlingSourcesStore, selectIsSettling, elementRef);
-
-  // Run a reconcile skipped mid-drag. `dragging` turning false re-renders this
-  // hook, so the new collision provider takes over as soon as the drag ends.
-  useIsoLayoutEffect(() => {
-    if (!dragging && pendingReconcileRef.current) {
-      pendingReconcileRef.current = false;
-      registrationRef(elementRef.current);
-    }
-    // `registrationRef` and `elementRef` are stable, so only `dragging` retriggers.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dragging]);
+  const drag = useStore(dragStore, selectRootDrag);
 
   return {
     ref,
-    dragging,
-    settling,
+    drag,
     registerHandle,
-    previewHandle,
   };
 }
 
-export interface UseDraggableElementReturnValue<TPayload = undefined, TDragData = unknown> {
+export interface UseDraggableElementReturnValue {
   /** Ref callback to attach to the drag source element. Stable. */
-  ref: React.RefCallback<HTMLElement>;
-  /** Whether this element is the one currently being dragged. */
-  dragging: boolean;
-  /** Whether this element's preview is settling into place after a drop. */
-  settling: boolean;
+  ref: (node: HTMLElement | null) => void;
+  /** This Root's drag: its phase and its preview. */
+  drag: RootDrag;
   /**
    * Attaches a drag handle and returns the function that detaches it. Pickup is
    * restricted to the first attached handle. Without one, the whole source is
    * draggable. Stable.
    */
   registerHandle: (node: HTMLElement) => () => void;
-  /** The link a `Draggable.Preview` declares into. Stable. */
-  previewHandle: DragPreviewHandle<TPayload, TDragData>;
 }

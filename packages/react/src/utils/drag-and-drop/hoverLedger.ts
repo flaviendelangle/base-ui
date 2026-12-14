@@ -4,14 +4,14 @@ import type {
   DropTargetChangeEventDetails,
   DropTargetEventReasonMap,
 } from './types';
-import { dispatchToDropTarget } from './dropTarget';
+import { dispatchToDropTarget, getEnterRegistration } from './dropTarget';
 import type { DropTargetEventName, DropTargetGetter } from './dropTarget';
 
 /**
- * The drop targets a drag has entered and still owes a leave. One per session; every target
- * dispatch but the drop goes through it. Each enter gets exactly one leave, even if the
- * target unregisters (its registration is kept until then) or a handler ends the drag
- * mid-dispatch (a target is recorded just before its enter and dropped just before its leave).
+ * The drop targets a drag has entered and still owes a leave. One per session. Every
+ * target dispatch but the drop goes through it. Each enter gets exactly one leave, even
+ * if the target unregisters (see `release`) or a handler ends the drag mid-dispatch,
+ * since a target is recorded just before its enter and removed just before its leave.
  */
 export interface HoverLedger {
   /** Whether `element` has received an enter but not the matching leave. */
@@ -30,15 +30,14 @@ export interface HoverLedger {
   leave(record: DraggableTargetRecord, eventDetails: DropTargetChangeEventDetails): void;
   /**
    * Leave the targets of `previous` that `current` doesn't hold, then enter the new
-   * ones. `shouldContinue` is checked before each delivery, since a handler can end
-   * the drag and the end sequence delivers the rest. A completed round leaves the
-   * ledger listing `current`, in bubbling order.
+   * ones. Stops once the session isn't live, since a handler can end the drag and the
+   * end sequence delivers the rest. A completed round leaves the ledger listing
+   * `current`, in bubbling order.
    */
   change(
     previous: readonly DraggableTargetRecord[],
     current: readonly DraggableTargetRecord[],
     eventDetails: DropTargetChangeEventDetails,
-    shouldContinue: () => boolean,
   ): void;
   /**
    * Swap each owed record for its freshly resolved one, matched by element, without
@@ -46,24 +45,28 @@ export interface HoverLedger {
    * the terminal leave reports the latest `currentTarget.payload`.
    */
   refresh(fresh: readonly DraggableTargetRecord[]): void;
-  /** Deliver `eventName` to each of `targets`, checking `shouldContinue` before each. */
+  /** Deliver `eventName` to each of `targets`, while the session is live. */
   dispatchToAll<K extends DropTargetEventName>(
     targets: readonly DraggableTargetRecord[],
     eventName: K,
     eventDetails: DragEventDetails<DropTargetEventReasonMap[K]>,
-    shouldContinue: () => boolean,
   ): void;
   /**
-   * Keep `getParameters` readable after `element` leaves the registry, so the leave
-   * it is owed can still go out. Unused while another hold keeps the element registered.
+   * Mark `element` as unregistered while owed an enter or leave. Its enter then goes
+   * through the registration that resolved its record, and its leave through the one
+   * that got its enter. Unused while another hold keeps the element registered.
    */
-  retain(element: Element, getParameters: DropTargetGetter): void;
+  release(element: Element): void;
 }
 
-export function createHoverLedger(): HoverLedger {
+/** `change` and `dispatchToAll` check `isLive` before each delivery. */
+export function createHoverLedger(isLive: () => boolean): HoverLedger {
   const hovered: DraggableTargetRecord[] = [];
-  // The registrations of targets that unregistered while owed a leave.
-  const retained = new Map<Element, DropTargetGetter>();
+  // Targets that unregistered while owed an enter or leave. Only these enter through
+  // their record's registration, so one unregistered mid-round before its enter gets neither.
+  const released = new Set<Element>();
+  // The registration each owed target's enter went to. Its leave falls back to it.
+  const enteredWith = new Map<Element, DropTargetGetter>();
 
   function indexOf(element: Element): number {
     return hovered.findIndex((record) => record.element === element);
@@ -74,11 +77,16 @@ export function createHoverLedger(): HoverLedger {
     eventName: K,
     eventDetails: DragEventDetails<DropTargetEventReasonMap[K]>,
   ): void {
-    dispatchToDropTarget(record, eventName, eventDetails, retained.get(record.element));
+    dispatchToDropTarget(record, eventName, eventDetails, enteredWith.get(record.element));
   }
 
   function enter(record: DraggableTargetRecord, eventDetails: DropTargetChangeEventDetails) {
     hovered.push(record);
+    // Set before the handler runs, since it may unregister the target.
+    const getParameters = getEnterRegistration(record, released.has(record.element));
+    if (getParameters) {
+      enteredWith.set(record.element, getParameters);
+    }
     dispatch(record, 'onDraggableEnter', eventDetails);
   }
 
@@ -90,8 +98,9 @@ export function createHoverLedger(): HoverLedger {
     try {
       dispatch(record, 'onDraggableLeave', eventDetails);
     } finally {
-      // The leave its registration was kept for has gone out.
-      retained.delete(record.element);
+      // The leave it was owed has gone out.
+      released.delete(record.element);
+      enteredWith.delete(record.element);
     }
   }
 
@@ -100,12 +109,12 @@ export function createHoverLedger(): HoverLedger {
     owed: () => hovered.slice(),
     enter,
     leave,
-    change(previous, current, eventDetails, shouldContinue) {
+    change(previous, current, eventDetails) {
       const currentByElement = new Map(current.map((record) => [record.element, record] as const));
       const visited = new Set<Element>();
 
       for (const record of previous) {
-        if (!shouldContinue()) {
+        if (!isLive()) {
           return;
         }
         visited.add(record.element);
@@ -124,7 +133,7 @@ export function createHoverLedger(): HoverLedger {
       }
 
       for (const record of current) {
-        if (!shouldContinue()) {
+        if (!isLive()) {
           return;
         }
         if (!visited.has(record.element)) {
@@ -153,16 +162,16 @@ export function createHoverLedger(): HoverLedger {
         }
       }
     },
-    dispatchToAll(targets, eventName, eventDetails, shouldContinue) {
+    dispatchToAll(targets, eventName, eventDetails) {
       for (const record of targets) {
-        if (!shouldContinue()) {
+        if (!isLive()) {
           return;
         }
         dispatch(record, eventName, eventDetails);
       }
     },
-    retain(element, getParameters) {
-      retained.set(element, getParameters);
+    release(element) {
+      released.add(element);
     },
   };
 }

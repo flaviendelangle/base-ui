@@ -4,12 +4,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { screen, fireEvent } from '@mui/internal-test-utils';
 import { createRenderer, firePointer } from '#test-utils';
 import { Draggable } from '@base-ui/react/draggable';
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 import { DirectionProvider } from '@base-ui/react/direction-provider';
 import { lift, dragEnter, drop, cancel, setupDragEngineTests, flushRaf } from '../../../test/dnd';
 
 setupDragEngineTests();
-const kind = Draggable.createKind<Listbox.ReorderProvider.DragPayload<string>>('files');
+const kind = Draggable.createKind<Listbox.ReorderProvider.DragPayload>('files');
 const otherKind = Draggable.createKind<string>('text');
 
 // The exact keys: the drag records of the underlying target events stay internal.
@@ -56,7 +56,7 @@ function Fixture({
             dropDisabled={dropDisabled}
             onDropPositionChange={onDropPositionChange}
           >
-            <Listbox.ItemText>{item}</Listbox.ItemText>
+            {item}
             <Listbox.ItemIndicator />
           </Listbox.ItemExternalDropTarget>
         ))}
@@ -67,15 +67,11 @@ function Fixture({
   );
   return (
     <Draggable.Provider>
-      <Draggable.Root
-        kind={kind}
-        payload={{ itemId: 'foreign', itemIds: ['foreign'], items: ['foreign'], collectionId: {} }}
-        data-testid="source"
-      >
-        foreign
+      <Draggable.Root kind={kind} payload={{ itemId: 'foreign', collectionId: {} }}>
+        <Draggable.Trigger data-testid="source">foreign</Draggable.Trigger>
       </Draggable.Root>
-      <Draggable.Root kind={otherKind} payload="text" data-testid="other">
-        text
+      <Draggable.Root kind={otherKind} payload="text">
+        <Draggable.Trigger data-testid="other">text</Draggable.Trigger>
       </Draggable.Root>
       {sortable ? (
         <Listbox.ReorderProvider kind={kind} disabled={sortingDisabled} onItemsReorder={setItems}>
@@ -247,7 +243,9 @@ describe('<Listbox.ItemExternalDropTarget />', () => {
     const onDraggableDrop = vi.fn();
     await render(
       <Draggable.Provider>
-        <Draggable.Root kind={otherKind} payload="new" data-testid="source" />
+        <Draggable.Root kind={otherKind} payload="new">
+          <Draggable.Trigger data-testid="source" />
+        </Draggable.Root>
         <Listbox.Root>
           <Listbox.List>
             <Listbox.Group id="one">
@@ -314,14 +312,13 @@ describe('<Listbox.ItemExternalDropTarget />', () => {
                       onDraggableDrop={(eventDetails) => {
                         onDraggableDrop(eventDetails);
                         const { destination, source } = eventDetails;
+                        const moved: string[] = Listbox.getDraggedItems(source).items;
                         setRight((current) => [
                           ...current.slice(0, destination.index),
-                          ...source.payload.items,
+                          ...moved,
                           ...current.slice(destination.index),
                         ]);
-                        setLeft((current) =>
-                          current.filter((entry) => !source.payload.items.includes(entry)),
-                        );
+                        setLeft((current) => current.filter((entry) => !moved.includes(entry)));
                       }}
                     >
                       {value}
@@ -362,16 +359,9 @@ describe('<Listbox.ItemExternalDropTarget />', () => {
       );
       await render(
         <Draggable.Provider>
-          <Draggable.Root
-            kind={kind}
-            payload={{
-              itemId: 'foreign',
-              itemIds: ['foreign'],
-              items: ['foreign'],
-              collectionId: {},
-            }}
-            data-testid="source"
-          />
+          <Draggable.Root kind={kind} payload={{ itemId: 'foreign', collectionId: {} }}>
+            <Draggable.Trigger data-testid="source" />
+          </Draggable.Root>
           {sortable ? (
             <Listbox.ReorderProvider kind={kind} onItemsReorder={() => {}}>
               {listbox}
@@ -483,17 +473,11 @@ describe('<Listbox.ItemExternalDropTarget />', () => {
         <Draggable.Provider>
           <Draggable.Root
             kind={kind}
-            payload={{
-              itemId: 'foreign',
-              itemIds: ['foreign'],
-              items: ['foreign'],
-              collectionId: {},
-            }}
+            payload={{ itemId: 'foreign', collectionId: {} }}
             onMoveStart={() => setActiveId('foreign')}
             onMoveEnd={() => ReactDOM.flushSync(() => setActiveId(null))}
-            data-testid="source"
           >
-            foreign
+            <Draggable.Trigger data-testid="source">foreign</Draggable.Trigger>
           </Draggable.Root>
           <Listbox.Root>
             <Listbox.List>

@@ -1,8 +1,7 @@
 'use client';
 import { getListboxDropDestination } from '../sorting/dropPosition';
 import type { AcceptedDragPayload } from '../../utils/drag-and-drop/types';
-import type { DraggableAccept } from '../../draggable/DraggableProvider';
-import type { DraggableRootRecord } from '../../draggable/root/DraggableRoot';
+import type { Draggable } from '../../draggable';
 import { useDirection } from '../../internals/direction-context';
 import { useExternalDrop } from '../../internals/sorting/useExternalDrop';
 import type { useListboxRootContext } from '../root/ListboxRootContext';
@@ -17,7 +16,7 @@ import { getListboxDropItems } from '../sorting/useListboxDropItem';
 type Store = ReturnType<typeof useListboxRootContext>;
 type Item = ListboxSortingItemRecord<unknown>;
 
-export function useListboxExternalDrop<TAccept extends DraggableAccept<unknown>, Value>(
+export function useListboxExternalDrop<TAccept extends Draggable.Accept<unknown>, Value>(
   store: Store,
   item: Omit<Item, 'id'> & { id: ListboxItemId | undefined },
   options: ListboxItemExternalDropTargetOptions<TAccept, Value>,
@@ -43,7 +42,7 @@ export function useListboxExternalDrop<TAccept extends DraggableAccept<unknown>,
       }
       const context = {
         // useExternalDrop checked the accepted kinds before calling this resolver.
-        source: source as DraggableRootRecord<AcceptedDragPayload<TAccept>>,
+        source: source as Draggable.Root.Record<AcceptedDragPayload<TAccept>>,
         item: item.value as Value,
         itemId: item.id,
         index: item.index,

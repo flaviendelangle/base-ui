@@ -14,9 +14,10 @@ import theme from './theme.module.css';
 import styles from './figma-board.module.css';
 
 // Tests drag coordinates and preview sizing under a scaled ancestor. Pointer coordinates
-// are client pixels, so commits divide by the scale. A top-layer preview escapes
-// `transform: scale()` but still picks up `zoom`. The toolbar shows live source and
-// preview sizes to expose either mismatch.
+// are client pixels, so commits divide by the scale. The preview is portaled out of the
+// board, so it escapes both its `transform: scale()` and its `zoom`. The "scaled"
+// preview reapplies the board scale, passed to the portal as `--z`. The toolbar shows
+// live source and preview sizes to expose the mismatch.
 
 interface FigmaBoardSettings {
   zoomMode: 'transform' | 'zoom';
@@ -391,7 +392,7 @@ function FigmaBoardInner() {
                 card={card}
                 selected={selectedId === card.id}
                 editing={editingId === card.id}
-                compensatePreview={previewMode === 'scaled' && zoomMode === 'transform'}
+                compensatePreview={previewMode === 'scaled'}
                 zoomRef={zoomRef}
                 onSelect={selectCard}
                 onEdit={setEditingId}
@@ -457,7 +458,6 @@ function BoardCard({
 
   return (
     <Draggable.Root
-      ref={cardRef}
       kind={cardKind}
       payload={card.id}
       // Record where the pointer grabbed the card, in client px, for the drop math.
@@ -469,7 +469,6 @@ function BoardCard({
         });
       }}
       disabled={editing}
-      data-compensate-preview={compensatePreview ? '' : undefined}
       // Modifiers also apply to drop resolution, so a release off the board still lands
       // on the surface. The rect is in client space, so this works at any zoom.
       modifiers={Draggable.restrictToElement(surfaceRef)}
@@ -504,74 +503,86 @@ function BoardCard({
           onMove(eventDetails.source.payload, Math.round(position.x), Math.round(position.y));
         }
       }}
-      className={(state) =>
-        clsx(styles.card, selected && styles.cardSelected, state.dragging && styles.cardDragging)
-      }
-      style={{ left: card.x, top: card.y, width: CARD_WIDTH, zIndex: card.z }}
-      role="button"
-      tabIndex={0}
-      aria-label={card.text || 'Empty card'}
-      aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace"
-      onPointerDown={(event) => {
-        if (editing) {
-          return;
-        }
-        onSelect(card.id);
-        // Keep keyboard focus on the card so Delete/Backspace target it.
-        event.currentTarget.focus();
-      }}
-      onKeyDown={(event) => {
-        // The textarea stops key events from bubbling while editing, so this
-        // only runs when the card itself is focused.
-        if (event.key === 'Delete' || event.key === 'Backspace') {
-          event.preventDefault();
-          onDelete(card.id);
-          return;
-        }
-        const step = event.shiftKey ? 10 : 1;
-        const directions: Record<string, [number, number]> = {
-          ArrowUp: [0, -step],
-          ArrowDown: [0, step],
-          ArrowLeft: [-step, 0],
-          ArrowRight: [step, 0],
-        };
-        const delta = directions[event.key];
-        if (delta) {
-          event.preventDefault();
-          const height = cardRef.current?.offsetHeight ?? CARD_MIN_HEIGHT;
-          const position = clampToSurface(card.x + delta[0], card.y + delta[1], height);
-          onMove(card.id, Math.round(position.x), Math.round(position.y));
-          onSelect(card.id);
-        }
-      }}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        onEdit(card.id);
-      }}
     >
-      {editing ? (
-        <textarea
-          ref={textareaRef}
-          className={styles.textarea}
-          value={card.text}
-          placeholder="Type…"
-          rows={1}
-          onChange={(event) => onChangeText(card.id, event.target.value)}
-          onBlur={() => onEndEdit(card.id)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.currentTarget.blur();
-            }
-            // Keep edit keystrokes (including Backspace) inside the textarea.
-            event.stopPropagation();
-          }}
-        />
-      ) : (
-        <CardText text={card.text} />
-      )}
-      {/* In transform mode, `data-compensate-preview` lets CSS scale the clone back to
-          the source's painted size. CSS `zoom` already applies to the clone. */}
-      <Draggable.Preview modifiers={Draggable.restrictToElement(boundaryRef)} />
+      <Draggable.Trigger
+        ref={cardRef}
+        data-compensate-preview={compensatePreview ? '' : undefined}
+        className={(state) =>
+          clsx(styles.card, selected && styles.cardSelected, state.dragging && styles.cardDragging)
+        }
+        style={{ left: card.x, top: card.y, width: CARD_WIDTH, zIndex: card.z }}
+        role="button"
+        tabIndex={0}
+        aria-label={card.text || 'Empty card'}
+        aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Delete Backspace"
+        onPointerDown={(event) => {
+          if (editing) {
+            return;
+          }
+          onSelect(card.id);
+          // Keep keyboard focus on the card so Delete/Backspace target it.
+          event.currentTarget.focus();
+        }}
+        onKeyDown={(event) => {
+          // The textarea stops key events from bubbling while editing, so this
+          // only runs when the card itself is focused.
+          if (event.key === 'Delete' || event.key === 'Backspace') {
+            event.preventDefault();
+            onDelete(card.id);
+            return;
+          }
+          const step = event.shiftKey ? 10 : 1;
+          const directions: Record<string, [number, number]> = {
+            ArrowUp: [0, -step],
+            ArrowDown: [0, step],
+            ArrowLeft: [-step, 0],
+            ArrowRight: [step, 0],
+          };
+          const delta = directions[event.key];
+          if (delta) {
+            event.preventDefault();
+            const height = cardRef.current?.offsetHeight ?? CARD_MIN_HEIGHT;
+            const position = clampToSurface(card.x + delta[0], card.y + delta[1], height);
+            onMove(card.id, Math.round(position.x), Math.round(position.y));
+            onSelect(card.id);
+          }
+        }}
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          onEdit(card.id);
+        }}
+      >
+        {editing ? (
+          <textarea
+            ref={textareaRef}
+            className={styles.textarea}
+            value={card.text}
+            placeholder="Type…"
+            rows={1}
+            onChange={(event) => onChangeText(card.id, event.target.value)}
+            onBlur={() => onEndEdit(card.id)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.currentTarget.blur();
+              }
+              // Keep edit keystrokes (including Backspace) inside the textarea.
+              event.stopPropagation();
+            }}
+          />
+        ) : (
+          <CardText text={card.text} />
+        )}
+      </Draggable.Trigger>
+      {/* The preview copies `data-compensate-preview` from the trigger, which lets CSS
+        scale it back to the source's painted size with `--z`. */}
+      <Draggable.Portal
+        className={theme.tokens}
+        style={{ '--z': zoomRef.current } as React.CSSProperties}
+      >
+        <Draggable.Positioner modifiers={Draggable.restrictToElement(boundaryRef)}>
+          <Draggable.Preview />
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }

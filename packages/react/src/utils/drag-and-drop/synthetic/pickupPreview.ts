@@ -1,94 +1,98 @@
 /**
- * The pickup: build the drag preview, take the root lock, and start the lifecycle
- * session. The pointer sensor runs it when a gesture activates, and the session
- * releases what it acquires (see `sensor.release`).
+ * Builds the drag preview and starts the lifecycle session when a pointer gesture
+ * activates. The session releases what the pickup acquires through `sensor.release`.
  */
 
-import type * as React from 'react';
-import { ownerDocument } from '@base-ui/utils/owner';
-import * as dragRootLock from './dragRootLock';
+import { ownerDocument, ownerWindow } from '@base-ui/utils/owner';
 import {
   createDragPreview,
   finishEndingPreview,
   getPreviewSourceIdentity,
 } from './syntheticPreview';
-import type { DragPreview } from './syntheticPreview';
+import type { DragPreview, DragPreviewSize } from './syntheticPreview';
 import { start } from '../core/lifecycleManager';
 import type { DragSessionController, DragSessionSensor } from '../core/lifecycleManager';
-import { getRegistration } from '../draggableRegistry';
-import { getParticipantOwner } from '../participantData';
-import { getClosedShadowRootsByHost } from '../dropTarget';
+import { getRegistrationOwner } from '../draggableRegistry';
+import { readSourceParameters } from '../dragSource';
 import type { DraggableConfig } from '../draggable';
-import { elementFromPointIgnoring, resolveElementReference } from '../utils';
+import { elementFromPointIgnoring, getComposedParentElement } from '../composedTree';
+import { getElementScale, getOwnZoom } from '../utils';
+import { getOwnLinearTransform } from '../linearTransform';
 import type { DragStartReason } from '../types';
 import type { DraggableInput } from '../../../draggable/DraggableProvider';
-import type {
-  DraggablePreviewOffset,
-  DraggablePreviewRenderParameters,
-} from '../../../draggable/preview/DraggablePreview';
-import type {
-  DraggableRootModifiers,
-  DraggableRootRecord,
-} from '../../../draggable/root/DraggableRoot';
-
-/**
- * The preview settings for one drag, resolved from the registration's `preview`,
- * which a `Draggable.Preview` part feeds too.
- * @internal
- */
-export interface ResolvedDragPreview {
-  offset: DraggablePreviewOffset | undefined;
-  modifiers: DraggableRootModifiers | undefined;
-  /** Already resolved to an element. `null` inserts the preview beside the source. */
-  container: HTMLElement | null;
-  disabled: boolean;
-  /** React content for a custom preview; `null` for a clone of the source. */
-  render: ((parameters: DraggablePreviewRenderParameters<any>) => React.ReactNode) | null;
-}
-
-/**
- * Read once at drag start. The engine builds the preview synchronously from these,
- * before React can run.
- */
-function resolveDragPreview(
-  parameters: DraggableConfig<any, any>,
-  source: HTMLElement,
-): ResolvedDragPreview {
-  const settings = parameters.preview;
-  const disabled = settings?.disabled ?? false;
-
-  return {
-    offset: settings?.offset,
-    modifiers: settings?.modifiers,
-    // Can be a callback, so leave it uninvoked when the preview is disabled.
-    container: disabled ? null : resolveElementReference(settings?.container, source),
-    disabled,
-    render: settings?.render ?? null,
-  };
-}
+import type { DraggableRootRecord } from '../../../draggable/root/DraggableRoot';
 
 /**
  * Measure a source at pickup, once, for the grab offset and the modifiers. A source
- * whose previous clone is still settling carries `data-dragging` and `data-settling`,
- * so that clone is finished first.
+ * whose previous preview is still settling carries `data-dragging` and `data-settling`,
+ * so finish that preview first.
  */
 export function measurePickupSource(element: HTMLElement): DOMRect {
   finishEndingPreview(element);
   return element.getBoundingClientRect();
 }
 
-export interface CreatePreviewSessionParameters {
-  /** The draggable's latest parameters (kind/payload/event handlers). */
+/**
+ * The source's border-box size in viewport pixels, without its own transform and `zoom`.
+ * A preview that renders the trigger again keeps its `scale`, `rotate`, `transform` and
+ * `zoom`, which `rect` already includes, so sizing it from `rect` would apply them twice.
+ */
+export function measureSourceSize(element: HTMLElement, rect: DOMRect): DragPreviewSize {
+  const style = ownerWindow(element).getComputedStyle(element);
+  const { a, b, c, d } = getOwnLinearTransform(style);
+  if (a === 1 && b === 0 && c === 0 && d === 1) {
+    // Only translated, if at all. The rect keeps the subpixels `offsetWidth` rounds off.
+    const zoom = getOwnZoom(element, style);
+    return { width: rect.width / zoom, height: rect.height / zoom };
+  }
+  const parent = getComposedParentElement(element) as HTMLElement | null;
+  const parentScale = parent ? getElementScale(parent) : { x: 1, y: 1 };
+  const box = getUntransformedBorderBox(element, style);
+  return { width: box.width * parentScale.x, height: box.height * parentScale.y };
+}
+
+/**
+ * The untransformed border-box size in the element's own CSS pixels. The computed size
+ * keeps the subpixels `offsetWidth`/`offsetHeight` round off, but is trusted only within
+ * 1px of them: it is `auto` on an inline box, and Chromium leaves a classic scrollbar
+ * out of the computed content width.
+ */
+function getUntransformedBorderBox(element: HTMLElement, style: CSSStyleDeclaration) {
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  const isBorderBox = style.boxSizing === 'border-box';
+  const measure = (size: string, rounded: number, edges: string[]) => {
+    const value = Number.parseFloat(size);
+    if (!Number.isFinite(value)) {
+      return rounded;
+    }
+    const exact = isBorderBox ? value : edges.reduce((sum, edge) => sum + px(edge), value);
+    return Math.abs(exact - rounded) < 1 ? exact : rounded;
+  };
+  return {
+    width: measure(style.width, element.offsetWidth, [
+      style.paddingLeft,
+      style.paddingRight,
+      style.borderLeftWidth,
+      style.borderRightWidth,
+    ]),
+    height: measure(style.height, element.offsetHeight, [
+      style.paddingTop,
+      style.paddingBottom,
+      style.borderTopWidth,
+      style.borderBottomWidth,
+    ]),
+  };
+}
+
+interface CreatePreviewSessionParameters {
+  /** The parameters `onBeforeMoveStart` saw. */
   draggableParameters: DraggableConfig<any, any>;
   /** The source prepared for `onBeforeMoveStart`, carried unchanged into the session. */
   dragSource: DraggableRootRecord;
   initialInput: DraggableInput;
   initialTarget: Element | null;
-  /**
-   * The native event the pickup committed on (see `StartParameters.initialEvent`),
-   * so `onMoveStart` reports a real event rather than a placeholder.
-   */
-  initialEvent?: Event | undefined;
+  /** The native event the pickup committed on (see `StartParameters.initialEvent`). */
+  initialEvent: Event;
   /** Why the pickup started (see `StartParameters.startReason`). */
   startReason: DragStartReason;
   /**
@@ -99,7 +103,7 @@ export interface CreatePreviewSessionParameters {
   /** The source's rect from `measurePickupSource`. */
   sourceRect: DOMRect;
   /** What the sensor lends the session (see `StartParameters.sensor`). */
-  sensor?: DragSessionSensor | undefined;
+  sensor: DragSessionSensor;
   /** Whether the sensor still owns the pickup after consumer callbacks. */
   isPickupCurrent: () => boolean;
 }
@@ -115,21 +119,19 @@ export function hitTestUnderPreview(
     ownerDocument(element),
     clientX,
     clientY,
-    preview.getPreviewElement()?.element ?? null,
-    getClosedShadowRootsByHost(),
+    preview.getPreviewElement(),
   );
 }
 
-export interface PreviewSessionHandle {
+interface PreviewSessionHandle {
   session: DragSessionController;
   preview: DragPreview;
 }
 
 /**
- * Build the preview for a pickup and start the lifecycle session. When the pickup
- * throws or the lifecycle refuses to start (a drag is already running or the
- * pickup was canceled), the preview and root lock are released here, so the sensor
- * only cleans up its own pre-pickup state. A throw is re-thrown after the undo.
+ * Build the preview and start the lifecycle session. Returns `null` when the lifecycle
+ * refuses or `isPickupCurrent` turns false. A refusal or a throw ends the preview here,
+ * so the sensor only cleans up its own state.
  */
 export function createPreviewAndStartSession(
   parameters: CreatePreviewSessionParameters,
@@ -149,46 +151,34 @@ export function createPreviewAndStartSession(
   const element = dragSource.element;
 
   let preview: DragPreview | null = null;
-  let locked = false;
 
   const undo = () => {
     if (preview) {
       preview.end(false);
     }
-    if (locked) {
-      dragRootLock.unlock();
-    }
   };
 
   try {
-    // From the rect measured before `markSourceDragging()`, whose `[data-dragging]`
-    // rules could corrupt the offset behind `getSnappedLocalPoint({ anchor: 'source' })`.
     const grabOffset = {
       x: pressPoint.x - sourceRect.left,
       y: pressPoint.y - sourceRect.top,
     };
-    // For the preview's default `'source'` offset. The preview anchors on its
-    // untransformed box, so it can't reuse `grabOffset`, which is relative to the
-    // transformed rect.
     const pressInput: DraggableInput = {
       ...initialInput,
       clientX: pressPoint.x,
       clientY: pressPoint.y,
     };
 
-    const previewSettings = resolveDragPreview(draggableParameters, element);
-    if (!isPickupCurrent()) {
-      return null;
-    }
     preview = createDragPreview(
       element,
-      getPreviewSourceIdentity(draggableParameters, getParticipantOwner(getRegistration(element)!)),
-      previewSettings,
-      initialInput,
-      pressInput,
+      getPreviewSourceIdentity(draggableParameters, getRegistrationOwner(element)),
+      {
+        sourceRect,
+        sourceSize: measureSourceSize(element, sourceRect),
+        input: initialInput,
+        pressInput,
+      },
     );
-    dragRootLock.lock(element);
-    locked = true;
     // Place the preview now so the first frame doesn't leave it off-screen. The
     // pickup's modifier keys go along, for key-gated preview modifiers.
     preview.update(initialInput.clientX, initialInput.clientY, initialInput);
@@ -198,20 +188,17 @@ export function createPreviewAndStartSession(
       return null;
     }
 
-    // Read the latest parameters on each dispatch, so a source that re-renders
-    // mid-drag runs its current handlers. Falls back to the last snapshot if the
-    // element unregisters or changes kind (the kind is fixed for the session). Reads
-    // `dragSource.element`, not `element`: a virtualizer remount re-points it at the
-    // new node (see `retargetDragSource`), and only that node is registered.
+    // Falls back to the last read once the source unregisters or changes kind, since
+    // the kind is fixed for the session. Reads through `dragSource`, whose element
+    // follows a virtualizer remount to the newly registered node (see
+    // `retargetDragSource`).
     let latest: DraggableConfig<any, any> = draggableParameters;
     const getLatestParameters = (): DraggableConfig<any, any> => {
-      const current = getRegistration(dragSource.element)?.();
-      if (current !== undefined && current.kind.id === dragSource.kind) {
-        latest = current;
-      }
+      latest = readSourceParameters(dragSource) ?? latest;
       return latest;
     };
 
+    // A `const`, so the closures below keep the non-null type.
     const sessionPreview = preview;
     const session = start({
       source: dragSource,
@@ -227,8 +214,6 @@ export function createPreviewAndStartSession(
           sessionPreview.markDropped();
         }
       },
-      // The session publishes it before `start()` dispatches `onGenerateDragPreview`,
-      // where the React layer reads the custom preview content from it.
       preview: sessionPreview,
       sensor,
     });

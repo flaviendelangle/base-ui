@@ -18,48 +18,35 @@ import { matchesSortingOrder, restoreSortingOrder } from '../../internals/sortin
 import { SortingTransaction } from '../../internals/sorting/SortingTransaction';
 import { REASONS } from '../../internals/reasons';
 import { useDirection } from '../../internals/direction-context';
-import type { ListboxItemId } from '../utils/ListboxItemId';
 import type { BaseUIGenericEventDetails } from '../../internals/createBaseUIEventDetails';
-import type { DragEventDetailsProperties } from '../../utils/drag-and-drop/types';
-import type { DraggableKind } from '../../draggable/DraggableProvider';
-import type {
-  DraggableRootMoveEndEventReason,
-  DraggableRootRecord,
-  DraggableRootTargetChangeEventReason,
-} from '../../draggable/root/DraggableRoot';
-import type {
-  DraggableTargetLocalPoint,
-  DraggableTargetRecord,
-} from '../../draggable/target/DraggableTarget';
+import type { ListboxItemId } from '../utils/ListboxItemId';
 import type { ListboxItemDraggableProps } from '../item/ListboxItem';
+import type { ListboxStore } from '../store';
 import { ListboxRootFeatureProvider } from '../root/ListboxRootFeatures';
 import type { ListboxRootFeature } from '../root/ListboxRootFeatures';
 import { ListboxSortingContext, ListboxSortableContext } from '../sorting/ListboxSortingContext';
-import type { ListboxSortingItemRecord } from '../sorting/ListboxSortingContext';
-import { useListboxSorting } from '../sorting/useListboxSorting';
-import type { ListboxReorderParameters } from '../sorting/useListboxSorting';
+import type {
+  ListboxSortableRenderRow,
+  ListboxSortingItemRecord,
+} from '../sorting/ListboxSortingContext';
+import { isSameValue, useListboxSorting } from '../sorting/useListboxSorting';
+import type { ListboxReorderDropPosition, ListboxReorderParameters } from '../sorting/types';
+import type { ListboxDraggedItems } from './getListboxDraggedItems';
+import { getListboxDraggedItems, setListboxDraggedItems } from './getListboxDraggedItems';
 
-export interface ListboxReorderDragPayload<Value = any> {
-  /** The ID of the item the drag started on. */
+/**
+ * The payload of a reorderable row. On a drag source, it identifies the row the drag started
+ * on. Pass the source to `Listbox.getDraggedItems()` for every dragged item.
+ */
+export interface ListboxReorderProviderDragPayload {
+  /** The ID of the row. On a drag source, the item the drag started on. */
   itemId: ListboxItemId;
-  /** The IDs of the dragged items, in list order. */
-  itemIds: ListboxItemId[];
-  items: Value[];
-  /** Identifies the list that owns this drag. */
+  /** Opaque identity of the collection that owns this drag. */
   collectionId: object;
 }
-export interface ListboxReorderDropPosition {
-  /** The ID of the item the drop is placed against. */
-  itemId: ListboxItemId;
-  placement: 'before' | 'after';
-  /**
-   * Override the zero-based insertion index across the entire list, including all
-   * groups, before removing the moved items. Not relative to the destination group.
-   */
-  index?: number | undefined;
-}
+
 export interface ListboxReorderProviderPositionContext<Value = any> {
-  /** The application value of the row under the pointer. */
+  /** The value of the row under the pointer. */
   item: Value;
   itemId: ListboxItemId;
   /** The zero-based index across the entire list, including all groups, before this drop. */
@@ -70,16 +57,21 @@ export interface ListboxReorderProviderPositionContext<Value = any> {
    * Returns where the pointer is within the row, as a fraction of its width and height.
    * The same as `target.getLocalPoint()`.
    */
-  getLocalPoint: () => DraggableTargetLocalPoint;
-  /** The row under the pointer. Its payload identifies the row, not the dragged items. */
-  target: DraggableTargetRecord<ListboxReorderDragPayload<Value>>;
-  /** The item being dragged. */
-  source: DraggableRootRecord<ListboxReorderDragPayload<Value>>;
+  getLocalPoint: () => Draggable.Target.LocalPoint;
+  /** The IDs of the dragged items, in list order. */
+  itemIds: ListboxItemId[];
+  /** The values of the dragged items, captured when the drag started. */
+  items: Value[];
+  /** The drop target record of the row under the pointer. */
+  target: Draggable.Target.Record<ListboxReorderProviderDragPayload>;
+  /** The drag source. */
+  source: Draggable.Root.Record<ListboxReorderProviderDragPayload>;
 }
+
 /** The event details passed to `onReorderEnd`. `reason` is the reason the drag ended. */
 export type ListboxReorderProviderReorderEndEventDetails = BaseUIGenericEventDetails<
-  DraggableRootMoveEndEventReason,
-  DragEventDetailsProperties & {
+  Draggable.Root.MoveEndEventReason,
+  Pick<Draggable.Root.MoveEndEventDetails, 'location'> & {
     /** The IDs of the items that were dragged. */
     itemIds: ListboxItemId[];
     /**
@@ -92,19 +84,28 @@ export type ListboxReorderProviderReorderEndEventDetails = BaseUIGenericEventDet
     outcome: ListboxReorderProviderReorderOutcome;
   }
 >;
+
 export type ListboxReorderProviderReorderOutcome = 'moved' | 'unchanged' | 'canceled';
+
 export type ListboxReorderProviderReorderEndEventReason =
   ListboxReorderProviderReorderEndEventDetails['reason'];
+
 /** The event details passed to `onDropPositionChange`: why the drop targets under the pointer changed. */
 export type ListboxReorderProviderDropPositionChangeEventDetails = BaseUIGenericEventDetails<
-  DraggableRootTargetChangeEventReason,
-  DragEventDetailsProperties
+  Draggable.Root.TargetChangeEventReason,
+  Pick<Draggable.Root.TargetChangeEventDetails, 'location'>
 >;
+
 export type ListboxReorderProviderDropPositionChangeEventReason =
   ListboxReorderProviderDropPositionChangeEventDetails['reason'];
+
 export interface ListboxReorderProviderProps<Value = any> extends ListboxReorderParameters<Value> {
   children?: React.ReactNode;
-  /** Resolves pointer placement. Returning null disallows dropping at this position. */
+  /**
+   * Resolves pointer placement. Returning null disallows dropping at this position.
+   * By default, the first half of a row drops before it, and the second half after it.
+   * Doesn't run for disabled rows.
+   */
   getDropPosition?:
     | ((
         context: ListboxReorderProvider.PositionContext<Value>,
@@ -127,7 +128,7 @@ export interface ListboxReorderProviderProps<Value = any> extends ListboxReorder
    */
   reorderOn?: 'drop' | 'move' | undefined;
   /** An explicit kind for integrating reordering with external drag sources and targets. */
-  kind?: DraggableKind<ListboxReorderProvider.DragPayload<Value>> | undefined;
+  kind?: Draggable.Kind<ListboxReorderProvider.DragPayload> | undefined;
   /**
    * Event handler called once when pointer reordering ends, after the final move or rollback
    * is proposed. `eventDetails.itemIds` lists the dragged items, and
@@ -139,6 +140,8 @@ export interface ListboxReorderProviderProps<Value = any> extends ListboxReorder
 
 /**
  * Enables keyboard and pointer reordering in the listbox it wraps, with automatic item registration.
+ * Provides drop placement and cancellation for live reordering.
+ * Reordering is unavailable while the Listbox is disabled.
  * Renders a visually hidden announcement region inside the listbox.
  *
  * Documentation: [Base UI Listbox](https://base-ui.com/react/components/listbox)
@@ -206,57 +209,50 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
   const { store, disabled: sortingDisabled, getItemIds, getOrderedItems } = sorting;
   const direction = useDirection();
   const [localKind] = React.useState(() =>
-    Draggable.createKind<ListboxReorderDragPayload<Value>>('listbox-sort'),
+    Draggable.createKind<ListboxReorderProviderDragPayload>('listbox-sort'),
   );
   const kind = props.kind ?? localKind;
   const externalCompletion = React.useRef(false);
-  const position = React.useRef<ListboxReorderDropPosition | null>(null);
   const [transaction] = React.useState(
     () => new SortingTransaction<ListboxSortingItemRecord<Value>[]>(),
   );
   const lastMovePosition = React.useRef<ListboxReorderDropPosition | null>(null);
   const lastEvent = React.useRef<Event | null>(null);
-  const activePayload = React.useRef<ListboxReorderDragPayload<Value> | null>(null);
+  // The source of the drag in progress, which every callback of the drag shares.
+  const activeSource =
+    React.useRef<Draggable.Root.Record<ListboxReorderProviderDragPayload> | null>(null);
   const focusFrame = useAnimationFrame();
   const reconcileFrame = useAnimationFrame();
 
-  // When the dragged row remounts, for example in another group, the engine moves the drag
-  // onto the new row, whose declared payload only identifies it. Keep the pickup payload.
-  const getActivePayload = (dragSource: DraggableRootRecord<ListboxReorderDragPayload<Value>>) =>
-    activePayload.current ?? dragSource.payload;
-  const getSourceItems = useStableCallback((source: ListboxReorderDragPayload<Value>) =>
-    sorting
-      .getOrderedItems()
-      .filter((item) =>
-        source.items.some((value) => store.state.isItemEqualToValue(item.value, value)),
-      ),
+  // The rendered records of the dragged items. A dragged row that remounts, for example in
+  // another group, gets another ID, so they are found by value.
+  const getSourceItems = useStableCallback((dragged: ListboxDraggedItems<Value>) =>
+    getOrderedItems().filter((item) =>
+      dragged.items.some((value) => isSameValue(item.value, value)),
+    ),
   );
   const sameItem = useStableCallback(
     (a: ListboxSortingItemRecord<Value>, b: ListboxSortingItemRecord<Value>) =>
-      store.state.isItemEqualToValue(a.value, b.value),
+      isSameValue(a.value, b.value),
   );
   const matchesOrder = useStableCallback((order: ListboxSortingItemRecord<Value>[]) =>
-    matchesSortingOrder(
-      groupSortingItems(sorting.getOrderedItems()),
-      groupSortingItems(order),
-      sameItem,
-    ),
+    matchesSortingOrder(groupSortingItems(getOrderedItems()), groupSortingItems(order), sameItem),
   );
   const getDestination = useStableCallback((next: ListboxReorderDropPosition) =>
-    getListboxDropDestination(sorting.getOrderedItems(), next),
+    getListboxDropDestination(getOrderedItems(), next),
   );
   const resolve = useStableCallback(
     (
-      target: DraggableTargetRecord<ListboxReorderDragPayload<Value>> | null,
-      dragSource: DraggableRootRecord<ListboxReorderDragPayload<Value>>,
-    ) => {
-      const source = getActivePayload(dragSource);
-      if (!target || source.collectionId !== store || sorting.disabled) {
+      target: Draggable.Target.Record<ListboxReorderProviderDragPayload> | null,
+      source: Draggable.Root.Record<ListboxReorderProviderDragPayload>,
+    ): ListboxReorderDropPosition | null => {
+      if (!target || source.payload.collectionId !== store || sorting.disabled) {
         return null;
       }
-      const sourceIds = getSourceItems(source).map((item) => item.id);
+      const dragged = getListboxDraggedItems<Value>(source);
+      const sourceIds = getSourceItems(dragged).map((item) => item.id);
       const id = target.payload.itemId;
-      const item = sorting.getOrderedItems().find((entry) => entry.id === id);
+      const item = getOrderedItems().find((entry) => entry.id === id);
       if (!item || item.disabled || sourceIds.includes(id)) {
         return null;
       }
@@ -267,12 +263,14 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
       const resolved = getDropPosition
         ? getDropPosition({
             item: item.value,
+            itemId: id,
             index: item.index,
             groupId: item.groupId,
-            itemId: id,
             getLocalPoint: target.getLocalPoint,
+            itemIds: dragged.itemIds,
+            items: dragged.items,
             target,
-            source: dragSource,
+            source,
           })
         : defaultPlacement;
       if (!resolved) {
@@ -282,7 +280,7 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
       const destination = getDestination(next);
       return destination &&
         !sourceIds.includes(next.itemId) &&
-        sourceIds.length === source.items.length &&
+        sourceIds.length === dragged.items.length &&
         sorting.canMove(sourceIds, destination)
         ? next
         : null;
@@ -293,23 +291,21 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
       next: ListboxReorderDropPosition | null,
       eventDetails: ListboxReorderProviderDropPositionChangeEventDetails,
     ) => {
-      if (isSameDropPosition(position.current, next)) {
+      if (isSameDropPosition(store.state.sortingDropPosition, next)) {
         return;
       }
-      position.current = next;
-      store.set('dragOverItemId', next?.itemId ?? null);
-      store.set('dropPosition', next?.placement ?? null);
+      store.set('sortingDropPosition', next);
       onDropPositionChange?.(next, eventDetails);
     },
   );
   const rollback = useStableCallback(() => {
-    const source = activePayload.current;
+    const source = activeSource.current;
     if (!source || !lastEvent.current) {
       return undefined;
     }
     const event = lastEvent.current;
     return transaction.rollback(matchesOrder, (snapshot, awaitingProposal) => {
-      const current = sorting.getOrderedItems();
+      const current = getOrderedItems();
       const groups = new Map(
         Array.from(
           store.state.listElement?.querySelectorAll<HTMLElement>('[role="group"]') ?? [],
@@ -339,7 +335,9 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
         // eslint-disable-next-line no-bitwise
         return aElement.compareDocumentPosition(bElement) & 4 ? -1 : 1;
       });
-      const sourceIds = getSourceItems(source).map((item) => item.id);
+      const sourceIds = getSourceItems(getListboxDraggedItems<Value>(source)).map(
+        (item) => item.id,
+      );
       if (
         awaitingProposal ||
         !next.every((item, i) => item.id === current[i].id && item.groupId === current[i].groupId)
@@ -362,85 +360,83 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
       return current;
     });
   });
+  const endDrag = useStableCallback(() => {
+    transaction.reset();
+    activeSource.current = null;
+    lastMovePosition.current = null;
+    store.update({ dragActiveItemIds: null, sortingDropPosition: null });
+  });
   useIsoLayoutEffect(
     () => () => {
       rollback();
-      transaction.reset();
-      activePayload.current = null;
-      store.set('dragActiveItemIds', null);
-      store.set('dragOverItemId', null);
-      store.set('dropPosition', null);
-      store.context.pointerMoveSuppressedRef.current = false;
+      endDrag();
+      store.context.pointerHighlightSuppressed = false;
     },
-    [rollback, store, transaction],
+    [rollback, endDrag, store],
   );
 
   const renderItem = React.useCallback(
     (
       element: React.ReactElement,
-      id: ListboxItemId,
-      value: unknown,
-      disabled: boolean,
+      row: ListboxSortableRenderRow,
       draggableProps: ListboxItemDraggableProps | undefined,
       external?: ExternalDropTargetProps,
     ) => (
-      <ListboxSortableRowPayload<Value> id={id} collectionId={store}>
+      <ListboxSortableRowPayload id={row.itemId} store={store}>
         {(payload) => (
-          <SortableDropTarget
+          <Draggable.Root
+            {...draggableProps}
+            kind={kind}
             payload={payload}
-            external={external}
-            snap={draggableProps?.snap}
-            element={
-              <Draggable.Root
-                {...draggableProps}
-                render={element}
-                kind={kind}
-                payload={payload}
-                // Lets the settling preview find the row again when the drop remounts it,
-                // for example in another list or a virtualized list.
-                previewKey={draggableProps?.previewKey ?? getPreviewKey(value)}
-                disabled={disabled || sortingDisabled || draggableProps?.disabled}
-                data-disabled={disabled ? '' : undefined}
-                onBeforeMoveStart={(eventDetails) => {
-                  draggableProps?.onBeforeMoveStart?.(eventDetails);
-                  if (eventDetails.isCanceled) {
-                    return;
-                  }
-                  const itemIds = getItemIds(id);
-                  if (itemIds.length === 0) {
-                    eventDetails.cancel();
-                    return;
-                  }
-                  const items = getOrderedItems()
-                    .filter((item) => itemIds.includes(item.id))
-                    .map((item) => item.value);
-                  // The declared payload only identifies the row. The dragged items
-                  // depend on the selection when the drag starts.
-                  eventDetails.source.updatePayload({
-                    itemId: id,
-                    itemIds,
-                    items,
-                    collectionId: store,
-                  });
-                }}
-                collision={false}
-                onMoveEnd={(eventDetails) => {
-                  const target = eventDetails.target;
-                  if (
-                    target &&
-                    target.element !== eventDetails.source.element &&
-                    getPayloadCollectionId(target.payload) !== store
-                  ) {
-                    externalCompletion.current = true;
-                    lastEvent.current = eventDetails.event;
-                    rollback();
-                    transaction.reset();
-                  }
-                  draggableProps?.onMoveEnd?.(eventDetails);
-                }}
-              />
+            // Lets the settling preview find the row again when the drop remounts it,
+            // for example in another list or group.
+            previewKey={draggableProps?.previewKey ?? getPreviewKey(row.value)}
+            // An item that `isItemReorderable` rejects stays in place.
+            disabled={
+              row.disabled || sortingDisabled || !row.reorderable || draggableProps?.disabled
             }
-          />
+            onBeforeMoveStart={(eventDetails) => {
+              draggableProps?.onBeforeMoveStart?.(eventDetails);
+              if (eventDetails.isCanceled) {
+                return;
+              }
+              const itemIds = getItemIds(row.itemId);
+              if (itemIds.length === 0) {
+                eventDetails.cancel();
+                return;
+              }
+              // Capture the moved items at pickup, before targets and the preview read them.
+              const items = getOrderedItems()
+                .filter((item) => itemIds.includes(item.id))
+                .map((item) => item.value);
+              setListboxDraggedItems(eventDetails.source, { itemIds, items });
+            }}
+            collision={false}
+            onMoveEnd={(eventDetails) => {
+              // The source's own row is a target of this listbox too.
+              const target = eventDetails.target;
+              if (
+                target &&
+                target.element !== eventDetails.source.element &&
+                getPayloadCollectionId(target.payload) !== store
+              ) {
+                externalCompletion.current = true;
+                lastEvent.current = eventDetails.event;
+                rollback();
+                transaction.reset();
+              }
+              draggableProps?.onMoveEnd?.(eventDetails);
+            }}
+          >
+            <SortableDropTarget
+              payload={payload}
+              external={external}
+              snap={draggableProps?.snap}
+              element={
+                <Draggable.Trigger render={element} data-disabled={row.disabled ? '' : undefined} />
+              }
+            />
+          </Draggable.Root>
         )}
       </ListboxSortableRowPayload>
     ),
@@ -448,12 +444,20 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
   );
   const reconcile = useStableCallback(() => {
     sorting.reconcile();
-    if (activePayload.current) {
-      const ids = getSourceItems(activePayload.current).map((item) => item.id);
-      const activeIds = store.state.dragActiveItemIds;
-      if (activeIds?.size !== ids.length || ids.some((id) => !activeIds?.has(id))) {
-        store.set('dragActiveItemIds', new Set(ids));
-      }
+    const source = activeSource.current;
+    if (!source) {
+      return;
+    }
+    // A dragged row that remounts gets another ID. Keep the drag's items and the moving
+    // state on the rows that render them now.
+    const dragged = getListboxDraggedItems<Value>(source);
+    const ids = getSourceItems(dragged).map((item) => item.id);
+    if (ids.length === dragged.itemIds.length && ids.some((id) => !dragged.itemIds.includes(id))) {
+      setListboxDraggedItems(source, { itemIds: ids, items: dragged.items });
+    }
+    const activeIds = store.state.dragActiveItemIds;
+    if (activeIds?.size !== ids.length || ids.some((id) => !activeIds?.has(id))) {
+      store.set('dragActiveItemIds', new Set(ids));
     }
   });
   const scheduleReconcile = useStableCallback(() => reconcileFrame.request(reconcile));
@@ -474,23 +478,20 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
             !!sorting.records.get(target.itemId)?.item.current.disabled
           }
           onMoveStart={(eventDetails) => {
-            const source = eventDetails.source;
-            if (source.payload.collectionId !== store) {
-              return;
-            }
+            const { source } = eventDetails;
             focusFrame.cancel();
             sorting.clearAnnouncement();
             externalCompletion.current = false;
             transaction.reset();
             lastMovePosition.current = null;
-            activePayload.current = source.payload;
-            store.set('dragActiveItemIds', new Set(source.payload.itemIds));
-            store.context.pointerMoveSuppressedRef.current = true;
+            activeSource.current = source;
+            store.set('dragActiveItemIds', new Set(getListboxDraggedItems(source).itemIds));
+            store.context.pointerHighlightSuppressed = true;
           }}
           onCollisionChange={(eventDetails) => {
-            const source = eventDetails.source;
+            const { source } = eventDetails;
             const next = resolve(eventDetails.target, source);
-            const previous = position.current;
+            const previous = store.state.sortingDropPosition;
             setPosition(next, omitDragRecords(eventDetails));
             lastEvent.current = eventDetails.event;
             if (
@@ -502,7 +503,7 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
               const destination = getDestination(next);
               if (destination) {
                 const result = sorting.move(
-                  getSourceItems(getActivePayload(source)).map((item) => item.id),
+                  getSourceItems(getListboxDraggedItems<Value>(source)).map((item) => item.id),
                   destination,
                   eventDetails.event,
                   undefined,
@@ -517,28 +518,29 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
             }
           }}
           onMoveEnd={(eventDetails) => {
-            const dragSource = eventDetails.source;
-            const target = eventDetails.target;
-            const source = getActivePayload(dragSource);
-            if (source.collectionId !== store) {
-              return;
-            }
+            const { source, target } = eventDetails;
+            const dragged = getListboxDraggedItems<Value>(source);
             lastEvent.current = eventDetails.event;
-            const { canceled: dragCanceled, ...sortEndDetails } = omitDragRecords(eventDetails);
+            const { canceled: dragCanceled, ...details } = omitDragRecords(eventDetails);
+            const finishDrag = () => {
+              setPosition(null, details);
+              endDrag();
+              focusFrame.request(() => {
+                store.context.pointerHighlightSuppressed = false;
+              });
+            };
             if (externalCompletion.current) {
-              setPosition(null, sortEndDetails);
-              store.set('dragActiveItemIds', null);
-              activePayload.current = null;
-              lastMovePosition.current = null;
-              store.context.pointerMoveSuppressedRef.current = false;
               externalCompletion.current = false;
-              onReorderEnd?.({ ...sortEndDetails, itemIds: source.itemIds, outcome: 'moved' });
+              finishDrag();
+              onReorderEnd?.({ ...details, itemIds: dragged.itemIds, outcome: 'moved' });
               return;
             }
-            const next = resolve(target, dragSource);
-            const sourceIds = getSourceItems(source).map((item) => item.id);
+            const next = resolve(target, source);
+            const sourceIds = getSourceItems(dragged).map((item) => item.id);
+            // After a live move the pointer can be over the source itself, which drops
+            // on its own slot.
             const onSource =
-              eventDetails.location.current.targets[0]?.element === dragSource.element ||
+              eventDetails.location.current.targets[0]?.element === source.element ||
               (target?.payload.collectionId === store && sourceIds.includes(target.payload.itemId));
             const lastDestination =
               lastMovePosition.current && getDestination(lastMovePosition.current);
@@ -547,10 +549,10 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
               transaction.hasMoved &&
               onSource &&
               lastDestination &&
-              sourceIds.length === source.items.length &&
+              sourceIds.length === dragged.items.length &&
               sorting.canMove(sourceIds, lastDestination);
             let movedByDrop = false;
-            let focusOrder = sorting.getOrderedItems();
+            let focusOrder = getOrderedItems();
             let canceled =
               dragCanceled ||
               !transaction.hasExpectedOrder(matchesOrder) ||
@@ -575,21 +577,20 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
             if (canceled) {
               focusOrder = rollback() ?? focusOrder;
             }
-            setPosition(null, sortEndDetails);
-            store.set('dragActiveItemIds', null);
-            transaction.reset();
-            activePayload.current = null;
-            lastMovePosition.current = null;
+            finishDrag();
             const finalItems = focusOrder.filter((item) =>
-              source.items.some((value) => store.state.isItemEqualToValue(item.value, value)),
+              dragged.items.some((value) => isSameValue(item.value, value)),
             );
             let outcome: ListboxReorderProviderReorderOutcome = changed ? 'moved' : 'unchanged';
             if (canceled) {
               outcome = 'canceled';
             }
+            // Focus returns to the item the drag started on.
+            const sourceValue =
+              sorting.records.get(source.payload.itemId)?.item.current.value ?? dragged.items[0];
             sorting.requestFocus(
               focusOrder,
-              source.items[source.itemIds.indexOf(source.itemId)],
+              sourceValue,
               {
                 items: finalItems,
                 destination: {
@@ -599,10 +600,7 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
               },
               outcome,
             );
-            focusFrame.request(() => {
-              store.context.pointerMoveSuppressedRef.current = false;
-            });
-            onReorderEnd?.({ ...sortEndDetails, itemIds: source.itemIds, outcome });
+            onReorderEnd?.({ ...details, itemIds: dragged.itemIds, outcome });
           }}
         >
           <ListboxSortableContext.Provider value={sortable}>
@@ -616,9 +614,13 @@ function ListboxPointerSorting<Value>(props: ListboxReorderProvider.Props<Value>
     </ListboxSortingContext.Provider>
   );
 }
+
+export interface ListboxReorderProviderState {}
+
 export namespace ListboxReorderProvider {
+  export type State = ListboxReorderProviderState;
   export type Props<Value = any> = ListboxReorderProviderProps<Value>;
-  export type DragPayload<Value = any> = ListboxReorderDragPayload<Value>;
+  export type DragPayload = ListboxReorderProviderDragPayload;
   export type PositionContext<Value = any> = ListboxReorderProviderPositionContext<Value>;
   export type DropPositionChangeEventDetails = ListboxReorderProviderDropPositionChangeEventDetails;
   export type DropPositionChangeEventReason = ListboxReorderProviderDropPositionChangeEventReason;
@@ -628,18 +630,18 @@ export namespace ListboxReorderProvider {
 }
 
 /**
- * Keeps a row's declared payload stable across renders. A new payload object during a
- * drag would replace the one set when the drag started.
+ * Keeps a row's payload stable across renders, so a row that re-renders during a drag
+ * doesn't republish the drag to `useActiveDrag()` readers.
  */
-function ListboxSortableRowPayload<Value>(props: {
+function ListboxSortableRowPayload(props: {
   id: ListboxItemId;
-  collectionId: object;
-  children: (payload: ListboxReorderDragPayload<Value>) => React.ReactElement;
+  store: ListboxStore;
+  children: (payload: ListboxReorderProviderDragPayload) => React.ReactElement;
 }) {
-  const { id, collectionId, children } = props;
-  const payload = React.useMemo<ListboxReorderDragPayload<Value>>(
-    () => ({ itemId: id, itemIds: [id], items: [], collectionId }),
-    [id, collectionId],
+  const { id, store, children } = props;
+  const payload = React.useMemo(
+    (): ListboxReorderProviderDragPayload => ({ itemId: id, collectionId: store }),
+    [id, store],
   );
   return children(payload);
 }

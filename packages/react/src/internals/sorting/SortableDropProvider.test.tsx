@@ -26,8 +26,9 @@ describe('SortableDropProvider target ownership', () => {
             onMoveEnd={onMoveEnd}
             kind={kind}
             payload={{ collectionId: scenario === 'foreign' ? {} : collectionId }}
-            data-testid="source"
-          />
+          >
+            <Draggable.Trigger data-testid="source" />
+          </Draggable.Root>
           <Draggable.Target accept={kind} onDraggableDrop={onDrop} data-testid="ancestor">
             <SortableDropProvider
               kind={kind}
@@ -80,13 +81,12 @@ describe('SortableDropProvider collisions', () => {
           onCollisionChange={onCollisionChange}
         >
           {['a', 'b'].map((id) => (
-            <SortableDropTarget
-              key={id}
-              payload={{ collectionId, id }}
-              element={
-                <Draggable.Root kind={kind} payload={{ collectionId, id }} data-testid={id} />
-              }
-            />
+            <Draggable.Root key={id} kind={kind} payload={{ collectionId, id }}>
+              <SortableDropTarget
+                payload={{ collectionId, id }}
+                element={<Draggable.Trigger data-testid={id} />}
+              />
+            </Draggable.Root>
           ))}
         </SortableDropProvider>
       </Draggable.Provider>,

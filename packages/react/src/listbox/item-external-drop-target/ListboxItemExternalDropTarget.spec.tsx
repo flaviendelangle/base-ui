@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { expectType } from '#test-utils';
 import { Draggable } from '@base-ui/react/draggable';
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 
 const text = Draggable.createKind<string>('text');
 const count = Draggable.createKind<number>('count');

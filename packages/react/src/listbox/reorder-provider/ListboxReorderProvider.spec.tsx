@@ -1,11 +1,13 @@
 import * as React from 'react';
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 import { expectType } from '#test-utils';
 
 <Listbox.ReorderProvider<string>
   onItemsReorder={() => {}}
-  getDropPosition={({ source, target }) => {
-    expectType<string[], typeof source.payload.items>(source.payload.items);
+  getDropPosition={({ items, source, target }) => {
+    expectType<string[], typeof items>(items);
+    const dragged = Listbox.getDraggedItems<string>(source);
+    expectType<string[], typeof dragged.items>(dragged.items);
     // @ts-expect-error Sorting callbacks expose the drag source record, not only its payload.
     source.items;
     expectType<Listbox.ItemId, typeof target.payload.itemId>(target.payload.itemId);

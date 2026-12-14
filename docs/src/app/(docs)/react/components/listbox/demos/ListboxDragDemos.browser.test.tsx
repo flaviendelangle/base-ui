@@ -51,9 +51,8 @@ describe.skipIf(window.navigator.userAgent.includes('jsdom'))('Listbox drag demo
   }
 
   async function move(source: HTMLElement, target: HTMLElement) {
-    const handle = source.querySelector<HTMLElement>('[aria-label="Drag track"]') ?? source;
-    const point = await hover(handle, target);
-    firePointer.up(handle, {
+    const point = await hover(source, target);
+    firePointer.up(source, {
       pointerId: 1,
       pointerType: 'mouse',
       button: 0,
@@ -76,17 +75,9 @@ describe.skipIf(window.navigator.userAgent.includes('jsdom'))('Listbox drag demo
     const source = within(queue).getAllByRole('option')[0];
     await move(source, within(next).getAllByRole('option')[0]);
     expect(titles(queue)).toHaveLength(2);
-    expect(titles(next)).toEqual([
-      'SuperstitionStevie Wonder',
-      'Bohemian RhapsodyQueen',
-      'Dancing QueenABBA',
-    ]);
+    expect(titles(next)).toEqual(['Superstition', 'Bohemian Rhapsody', 'Dancing Queen']);
     await move(within(next).getAllByRole('option')[0], within(next).getAllByRole('option')[2]);
-    expect(titles(next)).toEqual([
-      'Bohemian RhapsodyQueen',
-      'Dancing QueenABBA',
-      'SuperstitionStevie Wonder',
-    ]);
+    expect(titles(next)).toEqual(['Bohemian Rhapsody', 'Dancing Queen', 'Superstition']);
     for (const row of within(queue).getAllByRole('option')) {
       // Each drag must finish before the next one starts.
       // eslint-disable-next-line no-await-in-loop
@@ -100,7 +91,7 @@ describe.skipIf(window.navigator.userAgent.includes('jsdom'))('Listbox drag demo
   it.each([
     ['CSS Modules', ExternalCSS],
     ['Tailwind', ExternalTailwind],
-  ])('adds library tracks and archives queue tracks in %s', async (_, Demo) => {
+  ])('adds library songs and archives queue songs in %s', async (_, Demo) => {
     await render(<Demo />);
     const queue = screen.getByRole('listbox', { name: 'Queue' });
     await move(screen.getByLabelText('Hotel California'), within(queue).getAllByRole('option')[0]);
@@ -108,8 +99,8 @@ describe.skipIf(window.navigator.userAgent.includes('jsdom'))('Listbox drag demo
       within(queue)
         .getAllByRole('option')
         .map((row) => row.textContent),
-    ).toEqual(['Bohemian RhapsodyQueen', 'Hotel CaliforniaEagles', 'Billie JeanMichael Jackson']);
-    const archive = screen.getByLabelText('Archive tracks');
+    ).toEqual(['Bohemian Rhapsody', 'Hotel California', 'Billie Jean']);
+    const archive = screen.getByLabelText('Archive songs');
     for (const row of within(queue).getAllByRole('option')) {
       // Each drag must finish before the next one starts.
       // eslint-disable-next-line no-await-in-loop

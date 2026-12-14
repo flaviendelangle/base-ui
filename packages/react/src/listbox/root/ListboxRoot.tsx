@@ -1,34 +1,34 @@
 'use client';
 import * as React from 'react';
-import { visuallyHidden, visuallyHiddenInput } from '@base-ui/utils/visuallyHidden';
-import { useMergedRefs } from '@base-ui/utils/useMergedRefs';
 import { useRefWithInit } from '@base-ui/utils/useRefWithInit';
 import { useControlled } from '@base-ui/utils/useControlled';
-import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
-import { useStableCallback } from '@base-ui/utils/useStableCallback';
-import { useValueAsRef } from '@base-ui/utils/useValueAsRef';
-import { useTimeout } from '@base-ui/utils/useTimeout';
-import { useAnimationFrame } from '@base-ui/utils/useAnimationFrame';
 import { EMPTY_ARRAY } from '@base-ui/utils/empty';
-import { areArraysEqual } from '@base-ui/utils/areArraysEqual';
-import { ListboxSortingContext, ListboxSortableContext } from '../sorting/ListboxSortingContext';
-import { useFieldRootContext } from '../../internals/field-root-context';
-import { useRegisterFieldControl } from '../../internals/field-register-control';
-import { useFormContext } from '../../internals/form-context';
-import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
-import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
-import { REASONS } from '../../internals/reasons';
-import { useLabelableId } from '../../internals/labelable-provider';
-import { stringifyAsValue } from '../../internals/resolveValueLabel';
-import { defaultItemEquality, findItemIndex } from '../../internals/itemEquality';
-import { useValueChanged } from '../../internals/useValueChanged';
+import type {
+  BaseUIChangeEventDetails,
+  BaseUIHighlightEventDetails,
+} from '../../internals/createBaseUIEventDetails';
+import type { REASONS } from '../../internals/reasons';
+import { useBaseUiId } from '../../internals/useBaseUiId';
+import { createListboxItems } from '../items/createItems';
+import type {
+  CreateListboxItemsOptions,
+  ListboxItemCollection,
+  ListboxItems,
+  ListboxPrimitiveValue,
+} from '../items/createItems';
 import { ListboxRootContext } from './ListboxRootContext';
 import { ListboxRootFeaturesContext } from './ListboxRootFeatures';
+import { ListboxSortingContext, ListboxSortableContext } from '../sorting/ListboxSortingContext';
 import { ListboxStore } from '../store';
-import type { SelectionMode } from '../utils/selectionReducer';
-import { isMultipleSelectionMode } from '../utils/selectionReducer';
-import { OPTION_SELECTOR, useHighlightChangeNotifier } from '../utils/useHighlightChangeNotifier';
-import { afterDomSettle } from '../utils/afterDomSettle';
+import { getSelectedValueSet } from '../utils/listSelection';
+import { useHighlightChangeNotifier } from '../utils/useHighlightChangeNotifier';
+
+// A plain array is a collection of primitives, which are their own value and label.
+const PLAIN_ITEM_OPTIONS: CreateListboxItemsOptions<ListboxPrimitiveValue, ListboxPrimitiveValue> =
+  {
+    getValue: (item) => item,
+    getLabel: String,
+  };
 
 /**
  * Groups all parts of the listbox.
@@ -36,256 +36,132 @@ import { afterDomSettle } from '../utils/afterDomSettle';
  *
  * Documentation: [Base UI Listbox](https://base-ui.com/react/components/listbox)
  */
-export function ListboxRoot<Value>(props: ListboxRoot.Props<Value>): React.JSX.Element {
+export function ListboxRoot<Value, Multiple extends boolean | 'opt-in' | undefined = false>(
+  props: ListboxRoot.Props<Value, Multiple>,
+): React.JSX.Element {
   const {
-    id,
     value: valueProp,
     defaultValue,
     onValueChange,
-    name: nameProp,
-    disabled: disabledProp = false,
-    required = false,
-    selectionMode = 'single',
+    disabled = false,
+    multiple: multipleProp = false,
     orientation = 'vertical',
-    loopFocus = true,
     highlightItemOnHover = true,
-    isItemEqualToValue = defaultItemEquality,
-    itemToStringLabel,
-    itemToStringValue,
-    inputRef,
-    actionsRef,
-    onHighlightChange,
-    loading = false,
-    onLoadMore,
+    onItemHighlighted,
+    items: itemsProp,
     children,
   } = props;
 
-  const features = React.useContext(ListboxRootFeaturesContext);
+  // An array of items holds primitives, so an object as its first item marks data that needs
+  // `createItems()`.
+  const isReadable = Array.isArray(itemsProp)
+    ? typeof itemsProp[0] !== 'object'
+    : typeof itemsProp === 'object' &&
+      typeof (itemsProp as Partial<ListboxItems>).isDisabled === 'function';
 
-  const { clearErrors } = useFormContext();
-  const {
-    setDirty,
-    validityData,
-    setFilled,
-    name: fieldName,
-    disabled: fieldDisabled,
-    validation,
-  } = useFieldRootContext();
+  if (itemsProp != null && !isReadable) {
+    throw new Error(
+      'Base UI: <Listbox.Root> received `items` that are neither an array of strings or numbers ' +
+        'nor a collection, so its items cannot be read. Pass an array of strings or numbers, ' +
+        'or the result of `Listbox.createItems(data).withMetadata()` for any other data. ' +
+        'See https://base-ui.com/react/components/listbox#items',
+    );
+  }
 
-  const generatedId = useLabelableId({ id });
+  // The collection's internal shape, which is opaque to consumers. An array is wrapped in one.
+  const items = React.useMemo(
+    () =>
+      (Array.isArray(itemsProp)
+        ? createListboxItems(itemsProp as readonly ListboxPrimitiveValue[]).withMetadata(
+            PLAIN_ITEM_OPTIONS,
+          )
+        : itemsProp) as unknown as ListboxItems | undefined,
+    [itemsProp],
+  );
 
-  const disabled = fieldDisabled || disabledProp;
-  const name = fieldName ?? nameProp;
+  const generatedId = useBaseUiId();
 
-  // Value is always an array regardless of selection mode.
-  const [value, setValueUnwrapped] = useControlled({
+  const multiple = multipleProp !== false;
+
+  // The value of an empty selection. An uncontrolled listbox keeps the one it started with as its
+  // default, since the default must not change with `multiple`.
+  const initialEmptyValue = useRefWithInit(() => (multiple ? EMPTY_ARRAY : null)).current;
+
+  // `value` keeps the public shape: a single value, or an array when `multiple` is set.
+  const [value, setValueUnwrapped] = useControlled<any>({
     controlled: valueProp,
-    default: defaultValue ?? (EMPTY_ARRAY as any[]),
+    default: defaultValue ?? initialEmptyValue,
     name: 'Listbox',
     state: 'value',
   });
 
-  const labelsRef = React.useRef<Array<string | null>>([]);
-  const valuesRef = React.useRef<Array<any>>([]);
-  const disabledItemsRef = React.useRef<Array<boolean | undefined>>([]);
-  const typingRef = React.useRef(false);
-  const lastSelectedIndexRef = React.useRef<number | null>(null);
-  const pointerMoveSuppressedRef = React.useRef(false);
-  const highlightTimeout = useTimeout();
-  const highlightFrame = useAnimationFrame();
-
-  const store = useRefWithInit(
-    () =>
-      new ListboxStore(
-        {
-          id: generatedId,
-          selectionMode,
-          itemToStringLabel,
-          itemToStringValue,
-          isItemEqualToValue,
-          value,
-          loading,
-          loadingProp: loading,
-          hasOnLoadMore: onLoadMore !== undefined,
-          orientation,
-          disabled,
-          name,
-          required,
-          loopFocus,
-          highlightItemOnHover,
-        },
-        {
-          valuesRef,
-          labelsRef,
-          disabledItemsRef,
-          typingRef,
-          lastSelectedIndexRef,
-          pointerMoveSuppressedRef,
-          validation,
-        },
-      ),
-  ).current;
-
-  // Value is always an array — serialize each element for form submission.
-  const serializedValue = React.useMemo(
-    () =>
-      value.length === 0 ? '' : value.map((v) => stringifyAsValue(v, itemToStringValue)).join(','),
-    [value, itemToStringValue],
-  );
-
-  const fieldStringValue = React.useMemo(
-    () => value.map((v) => stringifyAsValue(v, itemToStringValue)),
-    [value, itemToStringValue],
-  );
-
-  const controlRef = useValueAsRef(store.state.listElement);
-  const getFieldValue = useStableCallback(() => fieldStringValue);
-
-  useRegisterFieldControl(controlRef, generatedId, value, getFieldValue, !disabled, nameProp);
-
-  useIsoLayoutEffect(() => {
-    setFilled(Array.isArray(value) && value.length > 0);
-  }, [value, setFilled]);
-
-  function isSelectedValueDirty(currentValue: unknown) {
-    const initialValue = validityData.initialValue;
-
-    if (Array.isArray(currentValue) && Array.isArray(initialValue)) {
-      return !areArraysEqual(currentValue, initialValue, (itemValue, initialItemValue) =>
-        isItemEqualToValue(itemValue, initialItemValue),
-      );
+  // An uncontrolled value changes shape with `multiple`: a single value becomes the only selected
+  // one, and the first of the selected values stays selected.
+  const [previousMultiple, setPreviousMultiple] = React.useState(multiple);
+  if (previousMultiple !== multiple) {
+    setPreviousMultiple(multiple);
+    if (valueProp === undefined) {
+      if (multiple) {
+        setValueUnwrapped(value == null ? EMPTY_ARRAY : [value]);
+      } else if (Array.isArray(value)) {
+        setValueUnwrapped(value[0] ?? null);
+      }
     }
-
-    return currentValue !== initialValue;
   }
 
-  useValueChanged(value, () => {
-    clearErrors(name);
-    setDirty(isSelectedValueDirty(value));
+  // Internally, selection is always tracked as an array of selected values.
+  const selectedValues: any[] = React.useMemo(() => {
+    if (multiple) {
+      return Array.isArray(value) ? value : EMPTY_ARRAY;
+    }
+    // `null` is a value an item can have, as in Select, so it's selected while the value is
+    // `null`. It's also the value when nothing is selected.
+    return [value];
+  }, [value, multiple]);
 
-    validation.change(value);
-  });
+  const rootState = {
+    id: generatedId,
+    multiple: multipleProp,
+    value: selectedValues,
+    orientation,
+    disabled,
+    highlightItemOnHover,
+    items,
+  };
 
-  const setValue = useStableCallback(
-    (nextValue: any, eventDetails: ListboxRoot.ChangeEventDetails) => {
+  const store = useRefWithInit(() => new ListboxStore(rootState)).current;
+
+  // Parts report the next selection as an array; convert it to the public shape.
+  store.useContextCallback(
+    'setValue',
+    (nextSelectedValues: any[], eventDetails: ListboxRoot.ChangeEventDetails) => {
+      // Nothing changes when the selection is the same, such as when the focused item is
+      // disabled or every item is already selected.
+      if (isSameSelection(nextSelectedValues, store.state.value)) {
+        return true;
+      }
+
+      const nextValue = multiple ? nextSelectedValues : (nextSelectedValues[0] ?? null);
       onValueChange?.(nextValue, eventDetails);
 
       if (eventDetails.isCanceled) {
-        return;
+        return false;
       }
 
       setValueUnwrapped(nextValue);
+      return true;
     },
   );
 
-  store.useContextCallback('setValue', setValue);
+  store.useSyncedValues(rootState);
 
-  store.context.validation = validation;
-  store.context.onLoadMore = onLoadMore;
-
-  React.useImperativeHandle(
-    actionsRef,
-    () => ({
-      highlightValue(itemValue: Value, element?: HTMLElement | null) {
-        // After a reorder, the composite item indices are stale until
-        // two render cycles complete. Wait for the DOM to settle before
-        // looking up the new index.
-        afterDomSettle(highlightTimeout, highlightFrame, () => {
-          const listEl = store.state.listElement;
-          if (!listEl) {
-            return;
-          }
-
-          let target = element;
-
-          if (!target || !target.isConnected) {
-            const idx = findItemIndex(valuesRef.current, itemValue, isItemEqualToValue);
-            if (idx !== -1) {
-              target = listEl.querySelectorAll<HTMLElement>(OPTION_SELECTOR)[idx];
-            }
-          }
-
-          if (target) {
-            const idx = findItemIndex(valuesRef.current, itemValue, isItemEqualToValue);
-            if (idx !== -1) {
-              store.set('activeIndex', idx);
-              target.focus();
-              target.scrollIntoView({ block: 'nearest' });
-            }
-          }
-        });
-      },
-    }),
-    [store, valuesRef, isItemEqualToValue, highlightTimeout, highlightFrame],
-  );
-
-  useIsoLayoutEffect(() => {
-    store.update({
-      id: generatedId,
-      selectionMode,
-      value: value as any[],
-      itemToStringLabel,
-      itemToStringValue,
-      isItemEqualToValue,
-      loading,
-      loadingProp: loading,
-      hasOnLoadMore: onLoadMore !== undefined,
-      orientation,
-      disabled,
-      name,
-      required,
-      loopFocus,
-      highlightItemOnHover,
-    });
-  }, [
+  useHighlightChangeNotifier<Value>({
     store,
-    generatedId,
-    selectionMode,
-    value,
-    itemToStringLabel,
-    itemToStringValue,
-    isItemEqualToValue,
-    loading,
-    onLoadMore,
-    orientation,
-    disabled,
-    name,
-    required,
-    loopFocus,
-    highlightItemOnHover,
-  ]);
-
-  const { requestHighlightReconcile } = useHighlightChangeNotifier<Value>({
-    store,
-    onHighlightChange,
+    onItemHighlighted,
   });
 
-  store.useContextCallback('requestHighlightReconcile', requestHighlightReconcile);
-
-  const ref = useMergedRefs(inputRef, validation.inputRef);
-
-  const hasSelection = Array.isArray(value) && value.length > 0;
-
-  // Render one hidden <input> per selected value for form submission.
-  // The first input carries validation attributes; additional inputs are type="hidden".
-  const hiddenInputs = React.useMemo(() => {
-    if (!Array.isArray(value) || !name || value.length === 0) {
-      return null;
-    }
-
-    return value.map((v) => {
-      const currentSerializedValue = stringifyAsValue(v, itemToStringValue);
-      return (
-        <input
-          key={currentSerializedValue}
-          type="hidden"
-          name={name}
-          value={currentSerializedValue}
-        />
-      );
-    });
-  }, [value, name, itemToStringValue]);
-
+  // The features of the providers wrapping the root, such as reordering.
+  const features = React.useContext(ListboxRootFeaturesContext);
   // Memoized so that re-rendering the root alone doesn't re-render the features.
   const content = React.useMemo(() => {
     // The outermost provider's feature wraps the others.
@@ -296,58 +172,13 @@ export function ListboxRoot<Value>(props: ListboxRoot.Props<Value>): React.JSX.E
     return wrapped;
   }, [features, children]);
 
+  // A listbox rendered in another listbox's items doesn't inherit its features.
   return (
     <ListboxRootContext.Provider value={store}>
       <ListboxRootFeaturesContext.Provider value={EMPTY_ARRAY}>
         <ListboxSortingContext.Provider value={undefined}>
           <ListboxSortableContext.Provider value={undefined}>
             {content}
-            <input
-              {...validation.getValidationProps(disabled, {
-                onFocus() {
-                  store.state.listElement?.focus({
-                    focusVisible: true,
-                  } as FocusOptions);
-                },
-                // Handle browser autofill: match the autofilled string against registered
-                // values to resolve back to the original value type.
-                onChange(event: React.ChangeEvent<HTMLInputElement>) {
-                  // Workaround for https://github.com/facebook/react/issues/9023
-                  if (event.nativeEvent.defaultPrevented || disabled) {
-                    return;
-                  }
-
-                  if (isMultipleSelectionMode(selectionMode)) {
-                    // Browser autofill only writes a single scalar value.
-                    return;
-                  }
-
-                  const nextValue = event.currentTarget.value;
-                  const matchingValue = valuesRef.current.find((v) => {
-                    const candidate = stringifyAsValue(v, itemToStringValue);
-                    return candidate.toLowerCase() === nextValue.toLowerCase();
-                  });
-
-                  if (matchingValue != null) {
-                    const nextSelectedValue = [matchingValue];
-                    const details = createChangeEventDetails(REASONS.none, event.nativeEvent);
-                    setDirty(isSelectedValueDirty(nextSelectedValue));
-                    setValue(nextSelectedValue, details);
-                    validation.change(nextSelectedValue);
-                  }
-                },
-              })}
-              id={generatedId ? `${generatedId}-hidden-input` : undefined}
-              name={hasSelection ? undefined : name}
-              value={serializedValue}
-              disabled={disabled}
-              required={required && !hasSelection}
-              ref={ref}
-              style={name ? visuallyHiddenInput : visuallyHidden}
-              tabIndex={-1}
-              aria-hidden
-            />
-            {hiddenInputs}
           </ListboxSortableContext.Provider>
         </ListboxSortingContext.Provider>
       </ListboxRootFeaturesContext.Provider>
@@ -355,126 +186,139 @@ export function ListboxRoot<Value>(props: ListboxRoot.Props<Value>): React.JSX.E
   );
 }
 
-export interface ListboxRootActions<Value> {
-  /**
-   * Sets the highlighted item by value. Focuses the item and scrolls it into view.
-   * Useful when reordering items externally and needing to restore highlight.
-   *
-   * When called after a reorder, pass the item's DOM element as the second
-   * argument for reliable matching — the element reference survives React's
-   * keyed reconciliation even when its position changes.
-   */
-  highlightValue: (value: Value, element?: HTMLElement | null) => void;
-}
+type ListboxInputValue<Value, Multiple extends boolean | 'opt-in' | undefined> = Multiple extends
+  true | 'opt-in'
+  ? readonly Value[]
+  : Value;
 
-export interface ListboxRootProps<Value> {
+type ListboxOutputValue<Value, Multiple extends boolean | 'opt-in' | undefined> = Multiple extends
+  true | 'opt-in'
+  ? Value[]
+  : Value;
+
+export interface ListboxRootProps<Value, Multiple extends boolean | 'opt-in' | undefined = false> {
   children?: React.ReactNode;
-  /**
-   * A ref to imperative actions.
-   */
-  actionsRef?: React.Ref<ListboxRootActions<Value>> | undefined;
-  /**
-   * A ref to access the hidden input element.
-   */
-  inputRef?: React.Ref<HTMLInputElement> | undefined;
-  /**
-   * Identifies the field when a form is submitted.
-   */
-  name?: string | undefined;
-  /**
-   * The id of the Listbox.
-   */
-  id?: string | undefined;
-  /**
-   * Whether the user must choose a value before submitting a form.
-   * @default false
-   */
-  required?: boolean | undefined;
   /**
    * Whether the component should ignore user interaction.
    * @default false
    */
   disabled?: boolean | undefined;
   /**
-   * Determines how user interactions affect the selection.
-   * - `'single'` — Only one item can be selected at a time.
-   * - `'multiple'` — Clicking toggles items. Shift+Click selects a range.
-   * - `'explicit-multiple'` — Like a file browser: plain click replaces the selection,
-   *    Ctrl/Cmd+Click toggles, Shift+Click selects a range.
-   * @default 'single'
+   * Whether multiple items can be selected, and how selecting an item affects the current selection.
+   * - `false`: only one item can be selected.
+   * - `true`: each item is toggled independently.
+   * - `'opt-in'`: selecting an item moves the current selection to it, and users hold a modifier key
+   *   to select more than one item. On touch devices, where there are no modifier keys, it behaves
+   *   like `true`.
+   * @default false
    */
-  selectionMode?: SelectionMode | undefined;
+  multiple?: Multiple | undefined;
   /**
    * The orientation of the listbox for keyboard navigation.
    * @default 'vertical'
    */
   orientation?: 'vertical' | 'horizontal' | undefined;
   /**
-   * Whether keyboard navigation loops back to the first/last item.
-   * @default true
-   */
-  loopFocus?: boolean | undefined;
-  /**
    * Whether moving the pointer over items should highlight them.
+   * No item is highlighted once the pointer moves off the items, until a key is pressed or focus moves.
+   * Disabling this prop allows CSS `:hover` to be differentiated from the `:focus` (`data-highlighted`) state.
+   * While focus is in the listbox, the hovered item also receives focus, except with `multiple="opt-in"`.
+   * The pointer never takes focus from outside the listbox.
    * @default true
    */
   highlightItemOnHover?: boolean | undefined;
-  /**
-   * Custom comparison logic used to determine if a listbox item value matches the current selected value.
-   * Defaults to `Object.is` comparison.
-   */
-  isItemEqualToValue?: ((itemValue: Value, value: Value) => boolean) | undefined;
-  /**
-   * Converts an object value to a string label for display.
-   */
-  itemToStringLabel?: ((itemValue: Value) => string) | undefined;
-  /**
-   * Converts an object value to a string representation for form submission.
-   */
-  itemToStringValue?: ((itemValue: Value) => string) | undefined;
   /**
    * The uncontrolled value of the listbox when it's initially rendered.
    *
    * To render a controlled listbox, use the `value` prop instead.
    */
-  defaultValue?: Value[] | undefined;
+  defaultValue?: ListboxInputValue<Value, Multiple> | null | undefined;
   /**
-   * The value of the listbox. Use when controlled. Always an array.
+   * The value of the listbox. Use when controlled.
    */
-  value?: Value[] | undefined;
+  value?: ListboxInputValue<Value, Multiple> | null | undefined;
   /**
    * Event handler called when the value of the listbox changes.
    */
   onValueChange?:
-    ((value: Value[], eventDetails: ListboxRootChangeEventDetails) => void) | undefined;
+    | ((
+        value:
+          ListboxOutputValue<Value, Multiple> | (Multiple extends true | 'opt-in' ? never : null),
+        eventDetails: ListboxRootChangeEventDetails,
+      ) => void)
+    | undefined;
   /**
-   * Event handler called when the highlighted item changes.
-   * Receives the highlighted item's value and DOM element, or `null` for both
-   * when no item is highlighted.
+   * Callback fired when an item is highlighted or unhighlighted.
+   * Receives the highlighted item value (or `undefined` if no item is highlighted) and event details with a `reason` property describing why the highlight changed.
+   * The `reason` can be:
+   * - `'keyboard'`: the highlight changed due to keyboard navigation or typeahead.
+   * - `'pointer'`: the highlight changed due to pointer hovering. The event may be a `MouseEvent`
+   *   rather than a `PointerEvent`.
+   * - `'none'`: the highlight changed for another reason, such as an item receiving or losing focus.
+   *
+   * With `items`, the highlighted item may not be rendered yet, so scroll it into view. It's
+   * reported again when the user presses Space or Enter after it scrolled out of the rendered
+   * items.
+   * `eventDetails.index` is `-1` when no item is highlighted.
    */
-  onHighlightChange?: ((value: Value | null, element: HTMLElement | null) => void) | undefined;
+  onItemHighlighted?:
+    | ((
+        highlightedValue: Value | undefined,
+        eventDetails: ListboxRootHighlightEventDetails,
+      ) => void)
+    | undefined;
   /**
-   * Whether items are currently being loaded.
-   * @default false
+   * Every item in the list, including those that aren't rendered, so keyboard navigation,
+   * typeahead and selection can reach them in a virtualized list.
+   * Can be an array of strings or numbers, each of which is an item's value and label, or a
+   * collection created by `Listbox.createItems(data).withMetadata()` for objects or groups of items.
+   * Pass the same array or collection on every render, since a new one makes every item render again.
+   *
+   * @type readonly Value[] | ListboxItemCollection<any, Value>
    */
-  loading?: boolean | undefined;
-  /**
-   * Event handler called when more items should be loaded.
-   */
-  onLoadMore?: (() => void) | undefined;
+  items?:
+    readonly (Value & ListboxPrimitiveValue)[] | ListboxItemCollection<any, Value> | undefined;
 }
 
 export interface ListboxRootState {}
 
-export type ListboxRootChangeEventReason =
-  typeof REASONS.itemPress | typeof REASONS.listNavigation | typeof REASONS.none;
+export type ListboxRootChangeEventReason = typeof REASONS.itemPress | typeof REASONS.listNavigation;
 
 export type ListboxRootChangeEventDetails = BaseUIChangeEventDetails<ListboxRootChangeEventReason>;
 
+export type ListboxRootHighlightEventReason =
+  typeof REASONS.keyboard | typeof REASONS.pointer | typeof REASONS.none;
+
+export type ListboxRootHighlightEventDetails = BaseUIHighlightEventDetails<
+  ListboxRootHighlightEventReason,
+  {
+    /**
+     * The index of the highlighted item in the list, or `-1` when no item is highlighted.
+     */
+    index: number;
+  }
+>;
+
 export namespace ListboxRoot {
-  export type Props<Value> = ListboxRootProps<Value>;
+  export type Props<
+    Value,
+    Multiple extends boolean | 'opt-in' | undefined = false,
+  > = ListboxRootProps<Value, Multiple>;
   export type State = ListboxRootState;
-  export type Actions<Value> = ListboxRootActions<Value>;
   export type ChangeEventReason = ListboxRootChangeEventReason;
   export type ChangeEventDetails = ListboxRootChangeEventDetails;
+  export type HighlightEventReason = ListboxRootHighlightEventReason;
+  export type HighlightEventDetails = ListboxRootHighlightEventDetails;
+}
+
+/** Whether two selections hold the same values, in any order. */
+function isSameSelection(a: any[], b: any[]) {
+  if (a === b) {
+    return true;
+  }
+  if (a.length !== b.length) {
+    return false;
+  }
+  const selected = getSelectedValueSet(b);
+  return a.every((value) => selected.has(value));
 }

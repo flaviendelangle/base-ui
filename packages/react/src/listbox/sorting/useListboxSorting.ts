@@ -6,65 +6,37 @@ import { useAnimationFrame } from '@base-ui/utils/useAnimationFrame';
 import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
 import { getTarget, closest } from '@base-ui/utils/shadowDom';
 import { ownerWindow } from '@base-ui/utils/owner';
-import { INTERACTIVE_ELEMENT_SELECTOR } from '../../floating-ui-react/utils/constants';
-import { getParentElement } from '../../utils/getParentElement';
+import { isInteractiveElement } from '../../utils/popups/element';
+import * as DraggablePreviewDataAttributes from '../../draggable/preview/DraggablePreviewDataAttributes';
 import { useDirection } from '../../internals/direction-context';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
-import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
 import type { ListboxItemId } from '../utils/ListboxItemId';
 import { useListboxRootContext } from '../root/ListboxRootContext';
+import { getSelectedValueSet } from '../utils/listSelection';
 import { toSortingItem } from './ListboxSortingContext';
+import type { ListboxSortingItemRecord, ListboxSortingContextValue } from './ListboxSortingContext';
 import type {
-  ListboxReorderItem,
-  ListboxReorderItemDetails,
-  ListboxSortingItemRecord,
-  ListboxSortingContextValue,
-} from './ListboxSortingContext';
+  ListboxReorderAnnouncementParameters,
+  ListboxReorderDestination,
+  ListboxReorderParameters,
+} from './types';
 
-export interface ListboxReorderDestination {
-  /**
-   * Zero-based insertion index across the entire list, including all groups,
-   * before removing the moved items. This is not an index within the destination group.
-   */
-  index: number;
-  /** Group of the destination item, or null for ungrouped items. */
-  groupId: string | null;
+/**
+ * The rendered options of the list, in order. A drag preview rendered in the list copies an
+ * option, so it's excluded.
+ */
+const OPTION_SELECTOR = `[role="option"]:not([${DraggablePreviewDataAttributes.dragPreview}])`;
+
+/** Whether two values are the same, as the listbox compares selected values. */
+export function isSameValue(a: unknown, b: unknown) {
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
 }
-export interface ListboxReorderMove<Value = any> {
-  items: ListboxReorderItem<Value>[];
-  destination: ListboxReorderDestination;
-}
+
 /** A move of internal item records, reported as a `ListboxReorderMove`. */
 export interface ListboxSortingMove<Value = any> {
   items: ListboxSortingItemRecord<Value>[];
   destination: ListboxReorderDestination;
-}
-export type ListboxItemsReorderEventDetails<Value = any> = Omit<
-  BaseUIChangeEventDetails<typeof REASONS.none>,
-  'reason'
-> &
-  ListboxReorderMove<Value> & {
-    reason: typeof REASONS.keyboard | typeof REASONS.drag;
-    /** Complete proposed order, including group membership. Use this when moving items between groups. */
-    order: ListboxReorderItem<Value>[];
-  };
-export interface ListboxReorderAnnouncementParameters<Value = any> {
-  /** Moved items with their current values and positions. */
-  items: ListboxReorderItem<Value>[];
-  /**
-   * Resulting position of the first moved item, or null if none remain or nothing moved.
-   * The index is relative to the whole list after the operation.
-   */
-  destination: ListboxReorderDestination | null;
-  reason: 'keyboard' | 'drag';
-  /**
-   * - `'moved'`, `'unchanged'`, `'canceled'`: how a completed move or a pointer reorder ended.
-   * - `'blocked'`: a keyboard move can't go in `direction`.
-   */
-  outcome: 'moved' | 'unchanged' | 'canceled' | 'blocked';
-  /** The arrow key direction of a keyboard move, or `null` for pointer reordering. */
-  direction: 'up' | 'down' | 'left' | 'right' | null;
 }
 
 type ListboxSortingDirection = NonNullable<ListboxReorderAnnouncementParameters['direction']>;
@@ -72,29 +44,6 @@ type ListboxSortingDirection = NonNullable<ListboxReorderAnnouncementParameters[
 // Word Joiner is invisible and zero-width, so toggling it changes the region's text
 // without changing what is read.
 const REPEAT_MARKER = '\u2060';
-
-export interface ListboxReorderParameters<Value = any> {
-  /** Disables keyboard and pointer reordering. @default false */
-  disabled?: boolean | undefined;
-  /**
-   * Event handler called when reordering proposes a new order, with all values in that order.
-   * Render the items in this order to accept the move.
-   */
-  onItemsReorder: (items: Value[], eventDetails: ListboxItemsReorderEventDetails<Value>) => void;
-  /** Applies the same movement rules to keyboard and pointer reordering. */
-  canMoveItems?: ((move: ListboxReorderMove<Value>) => boolean) | undefined;
-  /**
-   * Whether an item can be moved. Receives the item's value, then its ID and position.
-   * Return `false` to keep it in place while it stays selectable and available as a destination.
-   */
-  isItemReorderable?: ((value: Value, details: ListboxReorderItemDetails) => boolean) | undefined;
-  /**
-   * Customizes polite announcements for keyboard moves and final pointer outcomes.
-   * Return `undefined` to use the default text.
-   */
-  getAnnouncement?:
-    ((parameters: ListboxReorderAnnouncementParameters<Value>) => string | undefined) | undefined;
-}
 
 export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>) {
   const store = useListboxRootContext();
@@ -126,7 +75,7 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
   const getOrderedItems = useStableCallback((): ListboxSortingItemRecord<Value>[] => {
     const order = new Map<Element, number>();
     store.state.listElement
-      ?.querySelectorAll('[role="option"]')
+      ?.querySelectorAll(OPTION_SELECTOR)
       .forEach((element, index) => order.set(element, index));
     return [...records]
       .filter(([, record]) => record.element.isConnected)
@@ -155,8 +104,8 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
     if (!source || isDisabled(source)) {
       return [];
     }
-    const isSelected = (item: ListboxSortingItemRecord<Value>) =>
-      store.state.value.some((value) => store.state.isItemEqualToValue(item.value, value));
+    const selected = getSelectedValueSet(store.state.value);
+    const isSelected = (item: ListboxSortingItemRecord<Value>) => selected.has(item.value);
     return (
       isSelected(source) ? items.filter((item) => isSelected(item) && !isDisabled(item)) : [source]
     ).map((item) => item.id);
@@ -185,7 +134,7 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
     items
       .map(
         (item) =>
-          store.state.itemToStringLabel?.(item.value) ??
+          store.getLabelAt(store.indexOfValue(item.value)) ??
           records.get(item.id)?.element.textContent ??
           String(item.value),
       )
@@ -213,27 +162,27 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
       items.length !== proposal.order.length ||
       !items.every(
         (item, index) =>
-          store.state.isItemEqualToValue(item.value, proposal.order[index].value) &&
+          isSameValue(item.value, proposal.order[index].value) &&
           item.groupId === proposal.order[index].groupId,
       )
     ) {
       return;
     }
     pending.current = null;
-    const index = items.findIndex((item) =>
-      store.state.isItemEqualToValue(item.value, proposal.sourceValue),
-    );
+    const index = items.findIndex((item) => isSameValue(item.value, proposal.sourceValue));
     if (index < 0) {
       return;
     }
-    store.context.requestHighlightReconcile();
-    store.set('activeIndex', index);
-    records.get(items[index].id)?.element.focus();
+    // Focus follows the moved item, which can lose it when the list moves its element.
+    const element = records.get(items[index].id)?.element;
+    const listIndex = store.indexOfValue(items[index].value);
+    if (listIndex !== -1) {
+      store.highlightItem(listIndex);
+    }
+    element?.focus();
     if (proposal.parameters) {
       const moved = items.filter((item) =>
-        proposal.parameters!.items.some((entry) =>
-          store.state.isItemEqualToValue(entry.value, item.value),
-        ),
+        proposal.parameters!.items.some((entry) => isSameValue(entry.value, item.value)),
       );
       const first = moved[0];
       const destination = first ? { index: first.index, groupId: first.groupId } : null;
@@ -271,7 +220,6 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
         order: items.map((item, index) => ({ ...toSortingItem(item), index })),
         event,
       });
-      store.context.requestHighlightReconcile();
       props.onItemsReorder(
         items.map((item) => item.value),
         details,
@@ -368,20 +316,20 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
       event.ctrlKey ||
       event.metaKey ||
       event.shiftKey ||
-      closest(getTarget(event.nativeEvent) as Node | null, '[role="option"]') !==
+      closest(getTarget(event.nativeEvent) as Element | null, '[role="option"]') !==
         records.get(id)?.element
     ) {
       return;
     }
     const target = getTarget(event.nativeEvent);
     const row = records.get(id)?.element;
-    if (!row || !(target instanceof ownerWindow(row).Element)) {
+    // A control inside the item keeps its own arrow keys.
+    if (
+      !row ||
+      !(target instanceof ownerWindow(row).Element) ||
+      isInteractiveElement(target, row)
+    ) {
       return;
-    }
-    for (let node: Element | null = target; node && node !== row; node = getParentElement(node)) {
-      if (node.matches(INTERACTIVE_ELEMENT_SELECTOR)) {
-        return;
-      }
     }
     const horizontal = store.state.orientation === 'horizontal';
     const backward = direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
@@ -446,6 +394,7 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
   return React.useMemo(
     () => ({
       disabled,
+      isItemReorderable,
       store,
       records,
       announcement,
@@ -464,6 +413,7 @@ export function useListboxSorting<Value>(props: ListboxReorderParameters<Value>)
     }),
     [
       disabled,
+      isItemReorderable,
       store,
       records,
       announcement,

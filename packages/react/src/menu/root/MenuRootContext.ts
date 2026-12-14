@@ -10,9 +10,9 @@ export interface MenuRootContext<Payload = unknown> {
   loopFocus: boolean;
   /** Whether arrow keys can step from either end of the list back to a virtual focus owner. */
   allowEscape: boolean;
-  defaultFloatingId: string | undefined;
-  /** Records the id the popup rendered with, when it differs from `defaultFloatingId`. */
-  setRenderedFloatingId: React.Dispatch<React.SetStateAction<string | undefined>>;
+  generatedPopupId: string | undefined;
+  /** Records the id the popup rendered with, when it differs from `generatedPopupId`. */
+  setRenderedPopupId: React.Dispatch<React.SetStateAction<string | undefined>>;
   virtualFocus: boolean;
   parentVirtualFocus: boolean;
   /** Re-emits `onItemHighlighted` after the item registry settles. */
@@ -20,6 +20,10 @@ export interface MenuRootContext<Payload = unknown> {
 }
 
 export const MenuRootContext = React.createContext<MenuRootContext | undefined>(undefined);
+
+// The store syncs `disabled` in a layout effect, one commit late. The trigger reads this instead
+// so it is enabled before effects in the commit that re-enables the menu try to focus it.
+export const MenuDisabledContext = React.createContext(false);
 
 export function useMenuRootContext(optional?: false): MenuRootContext;
 export function useMenuRootContext(optional: true): MenuRootContext | undefined;

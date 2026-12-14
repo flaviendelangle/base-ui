@@ -5,10 +5,11 @@ import { ListboxRootFeatureProvider } from '../root/ListboxRootFeatures';
 import type { ListboxRootFeature } from '../root/ListboxRootFeatures';
 import { ListboxSortingContext } from '../sorting/ListboxSortingContext';
 import { useListboxSorting } from '../sorting/useListboxSorting';
-import type { ListboxReorderParameters } from '../sorting/useListboxSorting';
+import type { ListboxReorderParameters } from '../sorting/types';
 
 /**
- * Enables keyboard reordering with Alt+Arrow keys in the listbox it wraps.
+ * Enables keyboard reordering in the listbox it wraps, including moving selected items.
+ * Reordering is unavailable while the Listbox is disabled.
  * Renders a visually hidden announcement region inside the listbox.
  *
  * Documentation: [Base UI Listbox](https://base-ui.com/react/components/listbox)
@@ -56,6 +57,9 @@ export interface ListboxKeyboardReorderProviderProps<
 > extends ListboxReorderParameters<Value> {
   children?: React.ReactNode;
 }
+export interface ListboxKeyboardReorderProviderState {}
+
 export namespace ListboxKeyboardReorderProvider {
+  export type State = ListboxKeyboardReorderProviderState;
   export type Props<Value = any> = ListboxKeyboardReorderProviderProps<Value>;
 }

@@ -8,38 +8,40 @@ import {
   mockElementFromPoint,
   registerCleanup,
   setupDragEngineTests,
-  splitEnd,
   fireDrag,
   dragEnter,
   dragOver,
 } from '../../../../test/dnd';
 import type { DraggableInput } from '../../../draggable/DraggableProvider';
-import type {
-  DragDropEventDetails,
-  DropTargetChangeEventDetails,
-  MoveEndEventDetails,
-} from '../types';
-import { getClosedShadowRootsByHost, registerTarget } from '../dropTarget';
+import type { DropTargetChangeEventDetails, MoveEndEventDetails } from '../types';
+import { registerTarget } from '../dropTarget';
 import type { DropTargetParameters } from '../dropTarget';
-import { elementFromPointIgnoring } from '../utils';
+import { elementFromPointIgnoring } from '../composedTree';
 import { addMonitor, removeMonitor } from '../monitor';
 
-import { cancelDrag } from '../synthetic/pickupRecognizer';
+import { cancelDrag } from '../synthetic/syntheticSensor';
 import { createDragSource } from '../dragSource';
 import { dragSessionStore } from '../dragSessionStore';
 import { start } from './lifecycleManager';
 import { getActiveSession, resetForTests } from './dragSession';
-import type { DragSessionController, SourceHandlers } from './lifecycleManager';
+import type { DragSessionController, DragSessionSensor, SourceHandlers } from './lifecycleManager';
 import { anyDragKind as anyKind, createKind } from '../dragKind';
 
 setupDragEngineTests();
 
 // The sensor's hit test without a preview to skip.
 function hitTest(clientX: number, clientY: number): Element | null {
-  return elementFromPointIgnoring(document, clientX, clientY, null, getClosedShadowRootsByHost());
+  return elementFromPointIgnoring(document, clientX, clientY, null);
 }
 
 const TEST_KIND = createKind('lifecycle-test');
+
+// For the tests that drive `start()` directly, with no sensor behind the session.
+const NO_SENSOR: DragSessionSensor = {
+  getRawInput: () => null,
+  notifyScroll() {},
+  release() {},
+};
 
 /**
  * Registers a target through the engine's real seam, so an unregister runs the
@@ -74,6 +76,7 @@ describe('lifecycle manager', () => {
       startReason: 'pointer',
       grabOffset,
       hitTest,
+      sensor: NO_SENSOR,
     });
 
     expect(onMoveStart.mock.calls[0][0].location.grabOffset).toEqual({ x: 12, y: 8 });
@@ -123,6 +126,7 @@ describe('lifecycle manager', () => {
       startReason: 'pointer',
       grabOffset: { x: 0, y: 0 },
       hitTest,
+      sensor: NO_SENSOR,
     });
   }
 
@@ -353,24 +357,6 @@ describe('lifecycle manager', () => {
   });
 
   describe('event ordering', () => {
-    it('fires the internal onGenerateDragPreview then onMoveStart synchronously at drag start', () => {
-      // The preview hook is internal to the engine (the sensors' preview
-      // publisher, see `SourceHandlers`), so only a test driving the lifecycle
-      // directly can observe the ordering.
-      const order: string[] = [];
-
-      const handle = startDragWithHandlers({
-        onGenerateDragPreview: () => order.push('preview'),
-        onMoveStart: () => order.push('start'),
-      });
-
-      expect(order).toEqual(['preview', 'start']);
-      expect(handle).not.toBeNull();
-      act(() => {
-        resetForTests();
-      });
-    });
-
     it('dispatches onMoveStart before onMoveEnd on a same-tick cancel', async () => {
       const { engine } = await renderDnd();
       const el = createElement();
@@ -462,6 +448,7 @@ describe('lifecycle manager', () => {
           startReason: 'pointer',
           grabOffset: { x: 0, y: 0 },
           hitTest,
+          sensor: NO_SENSOR,
         });
       });
 
@@ -517,6 +504,7 @@ describe('lifecycle manager', () => {
           startReason: 'pointer',
           grabOffset: { x: 0, y: 0 },
           hitTest,
+          sensor: NO_SENSOR,
         });
       });
 
@@ -527,14 +515,22 @@ describe('lifecycle manager', () => {
     });
 
     it('enters and then leaves an initial target that unregisters while the drag starts', async () => {
-      // The target unregisters from `onGenerateDragPreview`, before the initial
-      // stack is published. It is still entered with that stack, and the leave it
-      // is then owed goes out right after `onMoveStart`.
+      // The target unregisters from its own `canDrop`, before the initial stack is
+      // published. It is still entered with that stack, and the leave it is then
+      // owed goes out right after `onMoveStart`.
       await renderDnd();
       const under = createElement();
       const order: string[] = [];
+      let unregistered = false;
       const unregister = registerTarget(under, () => ({
         accept: TEST_KIND,
+        canDrop: () => {
+          if (!unregistered) {
+            unregistered = true;
+            unregister();
+          }
+          return true;
+        },
         onDraggableEnter: () => order.push('enter'),
         onDraggableLeave: () => order.push('leave'),
       }));
@@ -542,10 +538,7 @@ describe('lifecycle manager', () => {
       under.appendChild(pickupTarget);
 
       act(() => {
-        startDragWithHandlers(
-          { onGenerateDragPreview: unregister, onMoveStart: () => order.push('start') },
-          pickupTarget,
-        );
+        startDragWithHandlers({ onMoveStart: () => order.push('start') }, pickupTarget);
       });
 
       expect(order).toEqual(['start', 'enter', 'leave']);
@@ -785,8 +778,8 @@ describe('lifecycle manager', () => {
 
     it('delivers the outer terminal leave when the inner leave unregisters it on drop', async () => {
       // The terminal leaves go out one target at a time. After the inner one,
-      // the outer must still read as hovered, so its unregister takes the
-      // synchronous path that keeps its registration readable for its own leave.
+      // the outer must still read as hovered, so its unregister releases it and
+      // its own leave goes out through the registration that got its enter.
       const { engine } = await renderDnd();
       const source = createElement();
       const outer = createElement();
@@ -819,12 +812,9 @@ describe('lifecycle manager', () => {
       const { engine } = await renderDnd();
       const el = createElement();
       const onMoveEnd = vi.fn();
-      const onDrop = vi.fn();
 
       engine.registerSource(el, {});
-      engine.registerMonitor({
-        onMoveEnd: splitEnd(onDrop, onMoveEnd),
-      });
+      engine.registerMonitor({ onMoveEnd });
 
       fireDrag.dragStart(el);
       await flushRaf();
@@ -833,29 +823,27 @@ describe('lifecycle manager', () => {
       // the reason alone would be wrong. Only a non-null `target` marks a drop.
       fireDrag.drop(el);
 
-      expect(onDrop).not.toHaveBeenCalled();
       expect(onMoveEnd).toHaveBeenCalledTimes(1);
       expect(onMoveEnd).toHaveBeenCalledWith(
         expect.objectContaining({ target: null, reason: 'outside-release', canceled: false }),
       );
     });
 
-    it('does not fire target onDrop when drag is cancelled', async () => {
+    it('fires no target onDraggableDrop and ends with an empty stack when the drag is canceled over a target', async () => {
       const { engine } = await renderDnd();
       const el = createElement();
       const target = createElement();
       const targetOnDrop = vi.fn();
       const targetOnDropTargetChange = vi.fn();
       const targetOnDragLeave = vi.fn();
-      const monitorOnDrop = vi.fn();
+      const onMoveEnd = vi.fn();
 
-      engine.registerSource(el, {});
+      engine.registerSource(el, { onMoveEnd });
       engine.registerTarget(target, {
         onDraggableDrop: targetOnDrop,
         onDraggableEnter: targetOnDropTargetChange,
         onDraggableLeave: targetOnDragLeave,
       });
-      engine.registerMonitor({ onMoveEnd: monitorOnDrop });
 
       fireDrag.dragStart(el);
       await flushRaf();
@@ -867,13 +855,9 @@ describe('lifecycle manager', () => {
 
       expect(targetOnDrop).not.toHaveBeenCalled();
       expect(targetOnDropTargetChange).toHaveBeenCalledTimes(1);
-      // On the cancel path the terminal leave runs before the source's
-      // `onMoveEnd`, so this assertion passes either way. The monitor assertions
-      // below are the ones that matter.
       expect(targetOnDragLeave).toHaveBeenCalledTimes(1);
-      expect(monitorOnDrop).toHaveBeenCalledTimes(1);
-      expect(monitorOnDrop.mock.calls[0][0].target).toBeNull();
-      expect(monitorOnDrop.mock.calls[0][0].location.current.targets).toEqual([]);
+      // The target was hovered, so only the cancel path clears the stack.
+      expect(onMoveEnd.mock.calls[0][0].location.current.targets).toEqual([]);
     });
   });
 
@@ -902,33 +886,25 @@ describe('lifecycle manager', () => {
       expect(events).toContain('end');
     });
 
-    it("delivers the source's end before the target's drop, with a committed drop only, with a non-null target", async () => {
+    it("delivers the source's onMoveEnd, with the drop target, before the target's onDraggableDrop", async () => {
       const { engine } = await renderDnd();
       const el = createElement();
       const target = createElement();
       const events: string[] = [];
       // Typed through the parameter list so `mock.calls[0]` keeps its argument.
-      const onDrop = vi.fn((_: DragDropEventDetails) => {
-        events.push('source-drop');
-      });
       const onMoveEnd = vi.fn((_: MoveEndEventDetails) => {
         events.push('source-end');
       });
 
-      engine.registerSource(el, {
-        onMoveEnd: splitEnd(onDrop, onMoveEnd),
-      });
+      engine.registerSource(el, { onMoveEnd });
       engine.registerTarget(target, { onDraggableDrop: () => events.push('target-drop') });
 
       fireDrag.dragStart(el);
       await flushRaf();
       fireDrag.drop(target);
 
-      // The commit runs before the cleanup, and the source end still runs before
-      // the target drop.
-      expect(events).toEqual(['source-drop', 'source-end', 'target-drop']);
-      expect(onDrop.mock.calls[0][0].target.element).toBe(target);
-      expect(onDrop.mock.calls[0][0].reason).toBe('drop');
+      expect(events).toEqual(['source-end', 'target-drop']);
+      expect(onMoveEnd.mock.calls[0][0].target?.element).toBe(target);
       expect(onMoveEnd.mock.calls[0][0].reason).toBe('drop');
       expect(onMoveEnd.mock.calls[0][0].canceled).toBe(false);
     });
@@ -1070,6 +1046,40 @@ describe('lifecycle manager', () => {
         expect(getActiveSession()).toBe(null);
       },
     );
+
+    it('releases the sensor before the recovery onMoveEnd when a handler throws', () => {
+      const element = createElement();
+      const order: string[] = [];
+      const handle = start({
+        source: createDragSource(element, TEST_KIND.id, {}, null),
+        getSourceHandlers: () => ({
+          onMove: () => {
+            order.push('move');
+            throw new Error('move failed');
+          },
+          onMoveEnd: () => order.push('end'),
+        }),
+        initialInput: makeInput(),
+        initialTarget: null,
+        startReason: 'pointer',
+        grabOffset: { x: 0, y: 0 },
+        hitTest,
+        sensor: {
+          getRawInput: () => null,
+          notifyScroll() {},
+          release: (cancelReason) => order.push(`release:${cancelReason ?? ''}`),
+        },
+      });
+
+      expect(() =>
+        act(() => {
+          handle!.update(makeInput(), null, new Event('pointermove'), 'pointer');
+        }),
+      ).toThrow('move failed');
+
+      // As on a cancel or a drop, the recovery's `onMoveEnd` sees a released sensor.
+      expect(order).toEqual(['move', 'release:handler-error', 'end']);
+    });
   });
 
   describe('consumer-throw recovery', () => {
@@ -1237,37 +1247,24 @@ describe('lifecycle manager', () => {
       expect(getActiveSession()).toBe(null);
     });
 
-    it("a throwing source onDrop still lets the target's onDrop and the terminal leave run", () => {
+    it("a source onMoveEnd that throws on a drop still lets the target's onDraggableDrop, the monitors and the terminal leave run", () => {
       const target = createElement();
       const targetOnDrop = vi.fn();
       const targetOnDragLeave = vi.fn();
-      const monitorDrop = vi.fn();
       const monitorEnd = vi.fn();
       const getTargetParams = () => ({
         onDraggableDrop: targetOnDrop,
         onDraggableLeave: targetOnDragLeave,
       });
       addTarget(target, getTargetParams);
-      const getMonitor = () => ({
-        onMoveEnd: splitEnd(monitorDrop, monitorEnd),
-      });
+      const getMonitor = () => ({ onMoveEnd: monitorEnd });
       addMonitor(getMonitor);
       registerCleanup(() => removeMonitor(getMonitor));
 
-      const sourceOnDragEnd = vi.fn();
-      const handle = startDragWithHandlers({
-        onMoveEnd: (moveDetails) => {
-          try {
-            if (moveDetails.reason === 'drop' && moveDetails.target !== null) {
-              (() => {
-                throw new Error('boom from source onDrop');
-              })();
-            }
-          } finally {
-            sourceOnDragEnd(moveDetails);
-          }
-        },
+      const sourceOnMoveEnd = vi.fn(() => {
+        throw new Error('boom from source onMoveEnd');
       });
+      const handle = startDragWithHandlers({ onMoveEnd: sourceOnMoveEnd });
       expect(handle).not.toBeNull();
 
       // As elsewhere in the engine, a throwing source terminal handler loses only
@@ -1275,13 +1272,14 @@ describe('lifecycle manager', () => {
       // which `dispatchRecoveryEnd` can't replay once `endDispatched` is set. The
       // error still surfaces, but last.
       act(() => {
-        expect(() => handle!.drop(makeInput(), target)).toThrow('boom from source onDrop');
+        expect(() => handle!.drop(makeInput(), target)).toThrow('boom from source onMoveEnd');
       });
 
-      expect(sourceOnDragEnd).toHaveBeenCalledTimes(1);
+      expect(sourceOnMoveEnd).toHaveBeenCalledTimes(1);
       expect(targetOnDrop).toHaveBeenCalledTimes(1);
-      expect(monitorDrop).toHaveBeenCalledTimes(1);
       expect(monitorEnd).toHaveBeenCalledTimes(1);
+      expect(monitorEnd.mock.calls[0][0].reason).toBe('drop');
+      expect(monitorEnd.mock.calls[0][0].target?.element).toBe(target);
       expect(targetOnDragLeave).toHaveBeenCalledTimes(1);
       expectEngineRecovered();
     });
@@ -1289,7 +1287,6 @@ describe('lifecycle manager', () => {
     it('a throwing target onDrop still lets monitors and terminal leaves run', () => {
       const target = createElement();
       const targetOnDragLeave = vi.fn();
-      const monitorDrop = vi.fn();
       const monitorEnd = vi.fn();
       const getTargetParams = () => ({
         onDraggableDrop: () => {
@@ -1298,9 +1295,7 @@ describe('lifecycle manager', () => {
         onDraggableLeave: targetOnDragLeave,
       });
       addTarget(target, getTargetParams);
-      const getMonitor = () => ({
-        onMoveEnd: splitEnd(monitorDrop, monitorEnd),
-      });
+      const getMonitor = () => ({ onMoveEnd: monitorEnd });
       addMonitor(getMonitor);
       registerCleanup(() => removeMonitor(getMonitor));
 
@@ -1312,8 +1307,9 @@ describe('lifecycle manager', () => {
       });
 
       expect(sourceOnDragEnd).toHaveBeenCalledTimes(1);
-      expect(monitorDrop).toHaveBeenCalledTimes(1);
       expect(monitorEnd).toHaveBeenCalledTimes(1);
+      expect(monitorEnd.mock.calls[0][0].reason).toBe('drop');
+      expect(monitorEnd.mock.calls[0][0].target?.element).toBe(target);
       expect(targetOnDragLeave).toHaveBeenCalledTimes(1);
       expectEngineRecovered();
     });
@@ -1373,20 +1369,6 @@ describe('lifecycle manager', () => {
       act(() => {
         cancelDrag();
       });
-    });
-
-    it('a throwing onGenerateDragPreview (synchronous in start) tears the session down', () => {
-      // `start()` dispatches `onGenerateDragPreview` before it returns a handle. A
-      // throw there would leave the engine half-built, still active with live
-      // monitors, unless `start()` tears everything down before rethrowing.
-      expect(() =>
-        startDragWithHandlers({
-          onGenerateDragPreview: () => {
-            throw new Error('boom from onGenerateDragPreview');
-          },
-        }),
-      ).toThrow('boom from onGenerateDragPreview');
-      expectEngineRecovered();
     });
 
     it('a throwing onMoveStart (synchronous in start) tears the session down', () => {
@@ -1485,31 +1467,6 @@ describe('lifecycle manager', () => {
       fireDrag.dragStart(el2);
       await flushRaf();
       expect(onDragStart2).toHaveBeenCalledTimes(1);
-    });
-
-    it('cancelDrag() from the internal onGenerateDragPreview cancels before onMoveStart', async () => {
-      // `start()` runs the engine's preview hook, and with it the consumer's
-      // preview `render`, before the sensor records its session. A cancel from it
-      // reaches the session only through the lifecycle-level fallback.
-      const { engine } = await renderDnd();
-      const onMoveStart = vi.fn();
-      const onMoveEnd = vi.fn();
-      const monitorOnDragStart = vi.fn();
-      engine.registerMonitor({ onMoveStart: monitorOnDragStart });
-
-      const handle = startDragWithHandlers({
-        onGenerateDragPreview: () => cancelDrag(),
-        onMoveStart,
-        onMoveEnd,
-      });
-
-      expect(handle).toBeNull();
-      expect(onMoveStart).not.toHaveBeenCalled();
-      expect(monitorOnDragStart).not.toHaveBeenCalled();
-      expect(onMoveEnd).toHaveBeenCalledTimes(1);
-      expect(onMoveEnd.mock.calls[0][0].target).toBeNull();
-      expect(onMoveEnd.mock.calls[0][0].reason).toBe('imperative-action');
-      expect(getActiveSession()).toBe(null);
     });
 
     it('cancelDrag() from an initial-stack canDrop ends the drag before it starts', async () => {

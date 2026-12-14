@@ -1,26 +1,13 @@
 'use client';
 import * as React from 'react';
 import { Draggable } from '../../draggable';
-import { useListboxExternalDrop } from './useListboxExternalDrop';
-import type {
-  AcceptedDragPayload,
-  DragEventDetailsProperties,
-} from '../../utils/drag-and-drop/types';
-import type { DraggableAccept, DraggableKind } from '../../draggable/DraggableProvider';
-import type {
-  DraggableRootRecord,
-  DraggableRootTargetChangeEventReason,
-} from '../../draggable/root/DraggableRoot';
-import type {
-  DraggableTargetDropEventDetails,
-  DraggableTargetLocalPoint,
-} from '../../draggable/target/DraggableTarget';
+import type { AcceptedDragPayload } from '../../utils/drag-and-drop/types';
+import type { BaseUIGenericEventDetails } from '../../internals/createBaseUIEventDetails';
 import { useListboxItemElement, renderListboxItem } from '../item/ListboxItem';
 import type { ListboxItemProps, ListboxItemState } from '../item/ListboxItem';
 import type { ListboxItemId } from '../utils/ListboxItemId';
-import type { ListboxReorderDestination } from '../sorting/useListboxSorting';
-import type { ListboxReorderDropPosition } from '../reorder-provider/ListboxReorderProvider';
-import type { BaseUIGenericEventDetails } from '../../internals/createBaseUIEventDetails';
+import type { ListboxReorderDestination, ListboxReorderDropPosition } from '../sorting/types';
+import { useListboxExternalDrop } from './useListboxExternalDrop';
 
 /**
  * A complete listbox item that also accepts drags from outside this listbox.
@@ -32,8 +19,8 @@ import type { BaseUIGenericEventDetails } from '../../internals/createBaseUIEven
  */
 export const ListboxItemExternalDropTarget = React.forwardRef(
   function ListboxItemExternalDropTarget<
-    TAccept extends DraggableAccept<unknown> = DraggableKind<unknown>,
-    TItem = unknown,
+    TAccept extends Draggable.Accept<unknown> = Draggable.Kind<unknown>,
+    TItem = any,
   >(
     props: ListboxItemExternalDropTargetProps<TAccept, TItem>,
     ref: React.ForwardedRef<HTMLElement>,
@@ -69,13 +56,13 @@ export const ListboxItemExternalDropTarget = React.forwardRef(
       ),
     });
   },
-) as <TAccept extends DraggableAccept<unknown> = DraggableKind<unknown>, TItem = unknown>(
+) as <TAccept extends Draggable.Accept<unknown> = Draggable.Kind<unknown>, TItem = any>(
   props: ListboxItemExternalDropTargetProps<TAccept, TItem> & React.RefAttributes<HTMLElement>,
 ) => React.JSX.Element;
 
-export interface ListboxItemExternalDropTargetPositionContext<TPayload = unknown, TItem = unknown> {
+export interface ListboxItemExternalDropTargetPositionContext<TPayload = unknown, TItem = any> {
   /** The incoming drag source. */
-  source: DraggableRootRecord<TPayload>;
+  source: Draggable.Root.Record<TPayload>;
   /** The item under the pointer. */
   item: TItem;
   itemId: ListboxItemId;
@@ -84,11 +71,11 @@ export interface ListboxItemExternalDropTargetPositionContext<TPayload = unknown
   /** The ID of the item's group, or null when it isn't in a group. */
   groupId: string | null;
   /** Returns where the pointer is within the item, as a fraction of its width and height. */
-  getLocalPoint: () => DraggableTargetLocalPoint;
+  getLocalPoint: () => Draggable.Target.LocalPoint;
 }
 export interface ListboxItemExternalDropTargetDropContext<
   TPayload = unknown,
-  TItem = unknown,
+  TItem = any,
 > extends ListboxItemExternalDropTargetPositionContext<TPayload, TItem> {
   /** Where the drop lands relative to the item under the pointer. */
   dropPosition: ListboxReorderDropPosition;
@@ -103,22 +90,22 @@ export interface ListboxItemExternalDropTargetDropContext<
  * with the accepted drop and its resolved destination.
  */
 // An interface so the API reference prints its name instead of expanding it.
-export interface ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = unknown>
+export interface ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = any>
   extends
-    DraggableTargetDropEventDetails<TPayload>,
+    Draggable.Target.DropEventDetails<TPayload>,
     ListboxItemExternalDropTargetDropContext<TPayload, TItem> {}
 export type ListboxItemExternalDropTargetDropEventReason =
   ListboxItemExternalDropTargetDropEventDetails['reason'];
 /** The event details passed to `onDropPositionChange`: why the drop targets under the pointer changed. */
 export type ListboxItemExternalDropTargetDropPositionChangeEventDetails = BaseUIGenericEventDetails<
-  DraggableRootTargetChangeEventReason,
-  DragEventDetailsProperties
+  Draggable.Root.TargetChangeEventReason,
+  Pick<Draggable.Root.TargetChangeEventDetails, 'location'>
 >;
 export type ListboxItemExternalDropTargetDropPositionChangeEventReason =
   ListboxItemExternalDropTargetDropPositionChangeEventDetails['reason'];
 export interface ListboxItemExternalDropTargetOptions<
-  TAccept extends DraggableAccept<unknown> = DraggableKind<unknown>,
-  TItem = unknown,
+  TAccept extends Draggable.Accept<unknown> = Draggable.Kind<unknown>,
+  TItem = any,
 > {
   /** One or more kinds of external drag sources accepted by this item. */
   accept: TAccept;
@@ -165,32 +152,34 @@ export interface ListboxItemExternalDropTargetOptions<
     | undefined;
 }
 export interface ListboxItemExternalDropTargetProps<
-  TAccept extends DraggableAccept<unknown> = DraggableKind<unknown>,
-  TItem = unknown,
+  TAccept extends Draggable.Accept<unknown> = Draggable.Kind<unknown>,
+  TItem = any,
 >
   extends Omit<ListboxItemProps, 'value'>, ListboxItemExternalDropTargetOptions<TAccept, TItem> {
-  /** The unique value identifying this option. */
-  value?: TItem | undefined;
+  /**
+   * A unique value that identifies this listbox item.
+   */
+  value: TItem;
 }
 export type ListboxItemExternalDropTargetState = ListboxItemState;
 
 export namespace ListboxItemExternalDropTarget {
   export type Props<
-    TAccept extends DraggableAccept<unknown> = DraggableKind<unknown>,
-    TItem = unknown,
+    TAccept extends Draggable.Accept<unknown> = Draggable.Kind<unknown>,
+    TItem = any,
   > = ListboxItemExternalDropTargetProps<TAccept, TItem>;
   export type State = ListboxItemExternalDropTargetState;
   export type PositionContext<
     TPayload = unknown,
-    TItem = unknown,
+    TItem = any,
   > = ListboxItemExternalDropTargetPositionContext<TPayload, TItem>;
   export type DropContext<
     TPayload = unknown,
-    TItem = unknown,
+    TItem = any,
   > = ListboxItemExternalDropTargetDropContext<TPayload, TItem>;
   export type DropEventDetails<
     TPayload = unknown,
-    TItem = unknown,
+    TItem = any,
   > = ListboxItemExternalDropTargetDropEventDetails<TPayload, TItem>;
   export type DropEventReason = ListboxItemExternalDropTargetDropEventReason;
   export type DropPositionChangeEventDetails =

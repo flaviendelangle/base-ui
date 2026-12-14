@@ -1,7 +1,9 @@
+/* The drag preview portal sits outside `.root`, so it declares the tokens too. */
 .root,
 .menuPopup,
 .dialogPopup,
-.dragPreview {
+.dragPreview,
+.dragPreviewPortal {
   --bookmark-surface: light-dark(oklch(100% 0 0deg), oklch(17.8% 0 0deg));
   --bookmark-raised: light-dark(oklch(98.5% 0 0deg), oklch(20.5% 0 0deg));
   --bookmark-hover: light-dark(oklch(95.5% 0 0deg), oklch(26.9% 0 0deg));
@@ -792,7 +794,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .browserTab[data-drag-preview][data-ending-style] {
+  .browserTabPositioner[data-ending-style] {
     transition: translate 0.2s cubic-bezier(0.2, 0, 0, 1);
   }
 }

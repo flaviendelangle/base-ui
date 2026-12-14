@@ -8,9 +8,10 @@ import type { ListboxItemId } from '../utils/ListboxItemId';
 
 type Store = ReturnType<typeof useListboxRootContext>;
 type Item = ListboxSortingItemRecord<unknown>;
-const collections = new WeakMap<Store, Map<ListboxItemId, () => Item>>();
+const collections = new WeakMap<object, Map<ListboxItemId, () => Item>>();
 
-export function getListboxDropItems(store: Store) {
+/** The rendered items of a listbox, by ID. The store identifies the listbox. */
+export function getListboxDropItems(store: object) {
   let records = collections.get(store);
   if (!records) {
     records = new Map();

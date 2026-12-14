@@ -11,28 +11,18 @@ Doesn't render its own HTML element.
 
 **Root Props:**
 
-| Prop                 | Type                                                                        | Default      | Description                                                                                                                                                                                                                                                                                                              |
-| :------------------- | :-------------------------------------------------------------------------- | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| name                 | `string`                                                                    | -            | Identifies the field when a form is submitted.                                                                                                                                                                                                                                                                           |
-| defaultValue         | `Value[]`                                                                   | -            | The uncontrolled value of the listbox when it's initially rendered. To render a controlled listbox, use the `value` prop instead.                                                                                                                                                                                        |
-| value                | `Value[]`                                                                   | -            | The value of the listbox. Use when controlled. Always an array.                                                                                                                                                                                                                                                          |
-| onValueChange        | `((value: Value[], eventDetails: Listbox.Root.ChangeEventDetails) => void)` | -            | Event handler called when the value of the listbox changes.                                                                                                                                                                                                                                                              |
-| highlightItemOnHover | `boolean`                                                                   | `true`       | Whether moving the pointer over items should highlight them.                                                                                                                                                                                                                                                             |
-| actionsRef           | `React.Ref<Listbox.Root.Actions<Value>>`                                    | -            | A ref to imperative actions.                                                                                                                                                                                                                                                                                             |
-| isItemEqualToValue   | `((itemValue: Value, value: Value) => boolean)`                             | -            | Custom comparison logic used to determine if a listbox item value matches the current selected value.&#xA;Defaults to `Object.is` comparison.                                                                                                                                                                            |
-| itemToStringLabel    | `((itemValue: Value) => string)`                                            | -            | Converts an object value to a string label for display.                                                                                                                                                                                                                                                                  |
-| itemToStringValue    | `((itemValue: Value) => string)`                                            | -            | Converts an object value to a string representation for form submission.                                                                                                                                                                                                                                                 |
-| loading              | `boolean`                                                                   | `false`      | Whether items are currently being loaded.                                                                                                                                                                                                                                                                                |
-| loopFocus            | `boolean`                                                                   | `true`       | Whether keyboard navigation loops back to the first/last item.                                                                                                                                                                                                                                                           |
-| onHighlightChange    | `((value: Value \| null, element: HTMLElement \| null) => void)`            | -            | Event handler called when the highlighted item changes.&#xA;Receives the highlighted item's value and DOM element, or `null` for both&#xA;when no item is highlighted.                                                                                                                                                   |
-| onLoadMore           | `(() => void)`                                                              | -            | Event handler called when more items should be loaded.                                                                                                                                                                                                                                                                   |
-| selectionMode        | `SelectionMode`                                                             | `'single'`   | Determines how user interactions affect the selection. `'single'` — Only one item can be selected at a time.`'multiple'` — Clicking toggles items. Shift+Click selects a range.`'explicit-multiple'` — Like a file browser: plain click replaces the selection,&#xA;Ctrl/Cmd+Click toggles, Shift+Click selects a range. |
-| disabled             | `boolean`                                                                   | `false`      | Whether the component should ignore user interaction.                                                                                                                                                                                                                                                                    |
-| required             | `boolean`                                                                   | `false`      | Whether the user must choose a value before submitting a form.                                                                                                                                                                                                                                                           |
-| orientation          | `'vertical' \| 'horizontal'`                                                | `'vertical'` | The orientation of the listbox for keyboard navigation.                                                                                                                                                                                                                                                                  |
-| inputRef             | `React.Ref<HTMLInputElement>`                                               | -            | A ref to access the hidden input element.                                                                                                                                                                                                                                                                                |
-| id                   | `string`                                                                    | -            | The id of the Listbox.                                                                                                                                                                                                                                                                                                   |
-| children             | `React.ReactNode`                                                           | -            | -                                                                                                                                                                                                                                                                                                                        |
+| Prop                 | Type                                                                                                        | Default      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| :------------------- | :---------------------------------------------------------------------------------------------------------- | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| defaultValue         | `Value[] \| Value \| null`                                                                                  | -            | The uncontrolled value of the listbox when it's initially rendered. To render a controlled listbox, use the `value` prop instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| value                | `Value[] \| Value \| null`                                                                                  | -            | The value of the listbox. Use when controlled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| onValueChange        | `((value: Value[] \| Value \| null, eventDetails: ListboxPreview.Root.ChangeEventDetails) => void)`         | -            | Event handler called when the value of the listbox changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| highlightItemOnHover | `boolean`                                                                                                   | `true`       | Whether moving the pointer over items should highlight them.&#xA;No item is highlighted once the pointer moves off the items, until a key is pressed or focus moves.&#xA;Disabling this prop allows CSS `:hover` to be differentiated from the `:focus` (`data-highlighted`) state.&#xA;While focus is in the listbox, the hovered item also receives focus, except with `multiple="opt-in"`.&#xA;The pointer never takes focus from outside the listbox.                                                                                                                                                                                                                                                                                                                                                                         |
+| items                | `readonly Value[] \| ListboxItemCollection<any, Value>`                                                     | -            | Every item in the list, including those that aren't rendered, so keyboard navigation,&#xA;typeahead and selection can reach them in a virtualized list.&#xA;Can be an array of strings or numbers, each of which is an item's value and label, or a&#xA;collection created by `Listbox.createItems(data).withMetadata()` for objects or groups of items.&#xA;Pass the same array or collection on every render, since a new one makes every item render again.                                                                                                                                                                                                                                                                                                                                                                    |
+| multiple             | `boolean \| 'opt-in'`                                                                                       | `false`      | Whether multiple items can be selected, and how selecting an item affects the current selection. `false`: only one item can be selected.`true`: each item is toggled independently.`'opt-in'`: selecting an item moves the current selection to it, and users hold a modifier key&#xA;to select more than one item. On touch devices, where there are no modifier keys, it behaves&#xA;like `true`.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| onItemHighlighted    | `((highlightedValue: Value \| undefined, eventDetails: ListboxPreview.Root.HighlightEventDetails) => void)` | -            | Callback fired when an item is highlighted or unhighlighted.&#xA;Receives the highlighted item value (or `undefined` if no item is highlighted) and event details with a `reason` property describing why the highlight changed.&#xA;The `reason` can be: `'keyboard'`: the highlight changed due to keyboard navigation or typeahead.`'pointer'`: the highlight changed due to pointer hovering. The event may be a `MouseEvent`&#xA;rather than a `PointerEvent`.`'none'`: the highlight changed for another reason, such as an item receiving or losing focus. With `items`, the highlighted item may not be rendered yet, so scroll it into view. It's&#xA;reported again when the user presses Space or Enter after it scrolled out of the rendered&#xA;items.&#xA;`eventDetails.index` is `-1` when no item is highlighted. |
+| disabled             | `boolean`                                                                                                   | `false`      | Whether the component should ignore user interaction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| orientation          | `'vertical' \| 'horizontal'`                                                                                | `'vertical'` | The orientation of the listbox for keyboard navigation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| children             | `React.ReactNode`                                                                                           | -            | -                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Root.Props
 
@@ -41,38 +31,21 @@ Re-export of [Root](#root) props.
 ### Root.State
 
 ```typescript
-type ListboxRootState = {};
-```
-
-### Root.Actions
-
-```typescript
-type ListboxRootActions<Value> = {
-  /**
-   * Sets the highlighted item by value. Focuses the item and scrolls it into view.
-   * Useful when reordering items externally and needing to restore highlight.
-   *
-   * When called after a reorder, pass the item's DOM element as the second
-   * argument for reliable matching — the element reference survives React's
-   * keyed reconciliation even when its position changes.
-   */
-  highlightValue: (value: Value, element?: HTMLElement | null) => void;
-};
+type ListboxPreviewRootState = {};
 ```
 
 ### Root.ChangeEventReason
 
 ```typescript
-type ListboxRootChangeEventReason = 'item-press' | 'list-navigation' | 'none';
+type ListboxPreviewRootChangeEventReason = 'item-press' | 'list-navigation';
 ```
 
 ### Root.ChangeEventDetails
 
 ```typescript
-type ListboxRootChangeEventDetails = (
+type ListboxPreviewRootChangeEventDetails = (
   | { reason: 'item-press'; event: MouseEvent | KeyboardEvent | PointerEvent }
   | { reason: 'list-navigation'; event: KeyboardEvent }
-  | { reason: 'none'; event: Event }
 ) & {
   /** Cancels Base UI from handling the event. */
   cancel: () => void;
@@ -82,9 +55,29 @@ type ListboxRootChangeEventDetails = (
   isCanceled: boolean;
   /** Indicates whether the event is allowed to propagate. */
   isPropagationAllowed: boolean;
-  /** The element that triggered the event, if applicable. */
+  /**
+   * The element that triggered the event, if applicable.
+   * When a popup closes for a reason that names no element, such as Escape or an outside press,
+   * this is the trigger the popup was opened from, as long as it's still in the document.
+   * Navigation Menu leaves it unset.
+   */
   trigger: Element | undefined;
 };
+```
+
+### Root.HighlightEventReason
+
+```typescript
+type ListboxPreviewRootHighlightEventReason = 'keyboard' | 'pointer' | 'none';
+```
+
+### Root.HighlightEventDetails
+
+```typescript
+type ListboxPreviewRootHighlightEventDetails =
+  | { reason: 'none'; event: Event; index: number }
+  | { reason: 'keyboard'; event: KeyboardEvent; index: number }
+  | { reason: 'pointer'; event: MouseEvent | PointerEvent; index: number };
 ```
 
 ### List
@@ -94,18 +87,19 @@ Renders a `<div>` element.
 
 **List Props:**
 
-| Prop      | Type                                                                                       | Default | Description                                                                                                                                                                                   |
-| :-------- | :----------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.List.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.List.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.List.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                              | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| children  | `React.ReactNode \| ((item: any, index: number) => React.ReactNode)`                              | -       | The items of the list. A function renders each of the root's `items`: it receives an item, or&#xA;a group when the items are grouped, and its index.                                          |
+| className | `string \| ((state: ListboxPreview.List.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.List.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.List.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 **List Data Attributes:**
 
-| Attribute        | Type | Description                               |
-| :--------------- | :--- | :---------------------------------------- |
-| data-orientation | -    | Indicates the orientation of the listbox. |
-| data-disabled    | -    | Present when the listbox is disabled.     |
+| Attribute        | Type                         | Description                               |
+| :--------------- | :--------------------------- | :---------------------------------------- |
+| data-orientation | `'horizontal' \| 'vertical'` | Indicates the orientation of the listbox. |
+| data-disabled    | -                            | Present when the listbox is disabled.     |
 
 ### List.Props
 
@@ -114,7 +108,7 @@ Re-export of [List](#list) props.
 ### List.State
 
 ```typescript
-type ListboxListState = {
+type ListboxPreviewListState = {
   /** Whether the listbox is disabled. */
   disabled: boolean;
   /** The orientation of the listbox. */
@@ -129,30 +123,30 @@ Renders a `<div>` element.
 
 **Item Props:**
 
-| Prop           | Type                                                                                       | Default | Description                                                                                                                                                                                   |
-| :------------- | :----------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| label          | `string`                                                                                   | -       | Specifies the text label to use when the item is matched during keyboard text navigation.                                                                                                     |
-| value          | `any`                                                                                      | `null`  | A unique value that identifies this listbox item.                                                                                                                                             |
-| draggableProps | `Listbox.Item.DraggableProps`                                                              | -       | Configures the underlying Draggable.Root without replacing managed reordering.                                                                                                                |
-| nativeButton   | `boolean`                                                                                  | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                          |
-| disabled       | `boolean`                                                                                  | `false` | Whether the component should ignore user interaction.                                                                                                                                         |
-| children       | `React.ReactNode`                                                                          | -       | -                                                                                                                                                                                             |
-| className      | `string \| ((state: Listbox.Item.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style          | `React.CSSProperties \| ((state: Listbox.Item.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render         | `ReactElement \| ((props: HTMLProps, state: Listbox.Item.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop           | Type                                                                                              | Default | Description                                                                                                                                                                                                                                |
+| :------------- | :------------------------------------------------------------------------------------------------ | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| label          | `string`                                                                                          | -       | Specifies the text label to use when the item is matched during keyboard text navigation. Defaults to the item text content if not provided. Ignored when the root has `items`. Use the `getLabel` option of `withMetadata()`&#xA;instead. |
+| value\*        | `any`                                                                                             | -       | A unique value that identifies this listbox item.                                                                                                                                                                                          |
+| draggableProps | `ListboxPreview.Item.DraggableProps`                                                              | -       | Options and event handlers for the item's draggable registration when pointer reordering&#xA;is enabled.                                                                                                                                   |
+| nativeButton   | `boolean`                                                                                         | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                                                                       |
+| disabled       | `boolean`                                                                                         | `false` | Whether the component should ignore user interaction. Ignored when the root has `items`. Use the `isDisabled` option of `withMetadata()`&#xA;instead.                                                                                      |
+| children       | `React.ReactNode`                                                                                 | -       | -                                                                                                                                                                                                                                          |
+| className      | `string \| ((state: ListboxPreview.Item.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                                                                   |
+| style          | `React.CSSProperties \| ((state: ListboxPreview.Item.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                                                                |
+| render         | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Item.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render.                                              |
 
 **Item Data Attributes:**
 
-| Attribute          | Type | Description                                                                                                                                                                                                                                                                                                                                    |
-| :----------------- | :--- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| data-selected      | -    | Present when the listbox item is selected.                                                                                                                                                                                                                                                                                                     |
-| data-highlighted   | -    | Present when the listbox item is highlighted.                                                                                                                                                                                                                                                                                                  |
-| data-dragging      | -    | Present only on the item physically picked up. Managed by the drag engine.                                                                                                                                                                                                                                                                     |
-| data-disabled      | -    | Present when the listbox item is disabled.                                                                                                                                                                                                                                                                                                     |
-| data-drag-over     | -    | Present when the item is the current pointer reordering or external drop destination.&#xA;Follows the resolved destination, which `getDropPosition` can redirect, rather than the row&#xA;under the pointer.                                                                                                                                   |
-| data-drop-position | -    | The reordering or external drop destination: before or after.                                                                                                                                                                                                                                                                                  |
-| data-moving        | -    | Present while the item participates in an active pointer reorder, including&#xA;selected items moving with the picked-up item. Items disabled for reordering are excluded.&#xA;Removed when the gesture ends or is canceled; not set by keyboard reordering.&#xA;Unlike `data-dragging`, this does not mean the item was physically picked up. |
-| data-settling      | -    | Present on the item picked up after a pointer drop, until its drag preview's ending&#xA;animation finishes. Managed by the drag engine.                                                                                                                                                                                                        |
+| Attribute          | Type                  | Description                                                                                                                                                                                                                                                                                                                                           |
+| :----------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| data-selected      | -                     | Present when the listbox item is selected.                                                                                                                                                                                                                                                                                                            |
+| data-highlighted   | -                     | Present when the listbox item is highlighted, by focus or by the pointer moving over it.                                                                                                                                                                                                                                                              |
+| data-dragging      | -                     | Present only on the item physically picked up. Managed by the drag engine.                                                                                                                                                                                                                                                                            |
+| data-disabled      | -                     | Present when the listbox item is disabled.                                                                                                                                                                                                                                                                                                            |
+| data-drag-over     | -                     | Present when the item is the current pointer reordering or external drop destination.&#xA;Follows the resolved destination, which `getDropPosition` can redirect, rather than the item&#xA;under the pointer.                                                                                                                                         |
+| data-drop-position | `'before' \| 'after'` | The reordering or external drop destination: before or after.                                                                                                                                                                                                                                                                                         |
+| data-moving        | -                     | Present while the item participates in an active pointer reorder, including the selected&#xA;items that move with the item picked up. Items that can't be reordered are excluded.&#xA;Removed when the gesture ends or is canceled; not set by keyboard reordering.&#xA;Unlike `data-dragging`, this does not mean the item was physically picked up. |
+| data-settling      | -                     | Present on the item picked up after a pointer drop, until its drag preview's ending&#xA;animation finishes. Managed by the drag engine.                                                                                                                                                                                                               |
 
 ### Item.Props
 
@@ -161,7 +155,7 @@ Re-export of [Item](#item) props.
 ### Item.State
 
 ```typescript
-type ListboxItemState = {
+type ListboxPreviewItemState = {
   /** Whether the item should ignore user interaction. */
   disabled: boolean;
   /** Whether the item is selected. */
@@ -169,22 +163,13 @@ type ListboxItemState = {
   /** Whether the item is highlighted. */
   highlighted: boolean;
   /**
-   * Whether the item participates in the active pointer reordering operation.
-   * Includes the item physically picked up and any other selected items included
-   * in the move. Selected items disabled for reordering are excluded.
-   * Remains true throughout the gesture, including live reordering, and resets
-   * when the gesture ends or is canceled. Not set by keyboard reordering.
-   * Exposed as `data-moving`. The drag engine separately sets `data-dragging`
-   * only on the item physically picked up.
+   * Whether the item participates in an active pointer reorder: the item picked up, and the
+   * selected items that move with it. Not set by keyboard reordering.
    */
   moving: boolean;
-  /**
-   * Whether the item is the current pointer reordering or external drop destination.
-   * True when `dropPosition` is `before` or `after`.
-   * Exposed as `data-drag-over`.
-   */
+  /** Whether the item is the current pointer reordering or external drop destination. */
   dragOver: boolean;
-  /** The current pointer reordering or external drop destination on this item. */
+  /** Where the current pointer reordering or external drop lands relative to the item. */
   dropPosition: 'before' | 'after' | null;
 };
 ```
@@ -192,23 +177,13 @@ type ListboxItemState = {
 ### Item.DraggableProps
 
 ```typescript
-type ListboxItemDraggableProps = {
+type ListboxPreviewItemDraggableProps = {
   /**
    * Whether dragging is disabled. Pointer presses keep their normal behavior.
    * Use `onBeforeMoveStart` when the decision depends on the gesture.
    * @default false
    */
   disabled?: boolean;
-  /**
-   * CSS class applied to the element, or a function that
-   * returns a class based on the component's state.
-   */
-  className?: string | ((state: DraggableRootState) => string | undefined);
-  /**
-   * Style applied to the element, or a function that
-   * returns a style object based on the component's state.
-   */
-  style?: React.CSSProperties | ((state: DraggableRootState) => React.CSSProperties | undefined);
   /**
    * A stable key that lets the drag and its settling preview find this item again after
    * it remounts, for example when a virtualized list recreates it or a drop moves it to
@@ -241,8 +216,8 @@ type ListboxItemDraggableProps = {
    */
   dragCursor?: string | false;
   /**
-   * Event handler called once when the drag starts. The preview exists by then,
-   * so the source can be measured or restyled safely.
+   * Event handler called once when the drag starts. The source is measured by then,
+   * so it can be restyled safely.
    */
   onMoveStart?: (eventDetails: DraggableRootMoveStartEventDetails) => void;
   /**
@@ -274,7 +249,8 @@ type ListboxItemDraggableProps = {
     | ((context: DraggableTargetResolutionContext) => DraggableTargetSnapSteps | undefined);
   /**
    * Returns the element measured for collisions, for example a padded row wrapper
-   * so that the gaps between items count too. Defaults to the root's own element.
+   * so that the gaps between items count too. Receives the trigger's element,
+   * which is the default.
    */
   collisionElement?: (element: HTMLElement) => HTMLElement;
 };
@@ -287,11 +263,11 @@ Renders a `<div>` element.
 
 **Group Props:**
 
-| Prop      | Type                                                                                        | Default | Description                                                                                                                                                                                   |
-| :-------- | :------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.Group.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.Group.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.Group.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                               | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.Group.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.Group.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Group.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### Group.Props
 
@@ -300,7 +276,7 @@ Re-export of [Group](#group) props.
 ### Group.State
 
 ```typescript
-type ListboxGroupState = {};
+type ListboxPreviewGroupState = {};
 ```
 
 ### GroupLabel
@@ -310,11 +286,11 @@ Renders a `<div>` element.
 
 **GroupLabel Props:**
 
-| Prop      | Type                                                                                             | Default | Description                                                                                                                                                                                   |
-| :-------- | :----------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.GroupLabel.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.GroupLabel.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.GroupLabel.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                                    | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.GroupLabel.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.GroupLabel.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.GroupLabel.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### GroupLabel.Props
 
@@ -323,7 +299,7 @@ Re-export of [GroupLabel](#grouplabel) props.
 ### GroupLabel.State
 
 ```typescript
-type ListboxGroupLabelState = {};
+type ListboxPreviewGroupLabelState = {};
 ```
 
 ### Label
@@ -333,11 +309,11 @@ Renders a `<div>` element.
 
 **Label Props:**
 
-| Prop      | Type                                                                                   | Default | Description                                                                                                                                                                                   |
-| :-------- | :------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: FieldRootState) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: FieldRootState) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: FieldRootState) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                               | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.Label.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.Label.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Label.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### Label.Props
 
@@ -346,43 +322,7 @@ Re-export of [Label](#label) props.
 ### Label.State
 
 ```typescript
-type ListboxLabelState = {
-  /** Whether the component should ignore user interaction. */
-  disabled: boolean;
-  /** Whether the field has been touched. */
-  touched: boolean;
-  /** Whether the field value has changed from its initial value. */
-  dirty: boolean;
-  /** Whether the field is valid. */
-  valid: boolean | null;
-  /** Whether the field has a value. */
-  filled: boolean;
-  /** Whether the field is focused. */
-  focused: boolean;
-};
-```
-
-### ItemText
-
-A text label of the listbox item.
-Renders a `<div>` element.
-
-**ItemText Props:**
-
-| Prop      | Type                                                                                           | Default | Description                                                                                                                                                                                   |
-| :-------- | :--------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.ItemText.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.ItemText.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.ItemText.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
-
-### ItemText.Props
-
-Re-export of [ItemText](#itemtext) props.
-
-### ItemText.State
-
-```typescript
-type ListboxItemTextState = {};
+type ListboxPreviewLabelState = {};
 ```
 
 ### ItemIndicator
@@ -392,13 +332,21 @@ Renders a `<span>` element.
 
 **ItemIndicator Props:**
 
-| Prop        | Type                                                                                                | Default | Description                                                                                                                                                                                   |
-| :---------- | :-------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| children    | `React.ReactNode`                                                                                   | -       | -                                                                                                                                                                                             |
-| className   | `string \| ((state: Listbox.ItemIndicator.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style       | `React.CSSProperties \| ((state: Listbox.ItemIndicator.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| keepMounted | `boolean`                                                                                           | -       | Whether to keep the HTML element in the DOM when the item is not selected.                                                                                                                    |
-| render      | `ReactElement \| ((props: HTMLProps, state: Listbox.ItemIndicator.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop        | Type                                                                                                       | Default | Description                                                                                                                                                                                   |
+| :---------- | :--------------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| children    | `React.ReactNode`                                                                                          | -       | -                                                                                                                                                                                             |
+| className   | `string \| ((state: ListboxPreview.ItemIndicator.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style       | `React.CSSProperties \| ((state: ListboxPreview.ItemIndicator.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| keepMounted | `boolean`                                                                                                  | `false` | Whether to keep the HTML element in the DOM when the item is not selected.                                                                                                                    |
+| render      | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.ItemIndicator.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+
+**ItemIndicator Data Attributes:**
+
+| Attribute           | Type | Description                                     |
+| :------------------ | :--- | :---------------------------------------------- |
+| data-selected       | -    | Present when the listbox item is selected.      |
+| data-starting-style | -    | Present when the indicator begins animating in. |
+| data-ending-style   | -    | Present when the indicator is animating out.    |
 
 ### ItemIndicator.Props
 
@@ -407,12 +355,57 @@ Re-export of [ItemIndicator](#itemindicator) props.
 ### ItemIndicator.State
 
 ```typescript
-type ListboxItemIndicatorState = {
+type ListboxPreviewItemIndicatorState = {
   /** Whether the item is selected. */
   selected: boolean;
   /** The transition status of the component. */
   transitionStatus: TransitionStatus;
 };
+```
+
+### createItems
+
+Starts a collection for the root's `items` prop from data of any shape. Call `withMetadata()`
+on the result to say how an item's value and label are read, which returns the collection.
+Items are identified by the value `getValue` returns, and a virtualized list reaches items that
+aren't rendered.
+
+For groups of items, call `withGroups()` first.
+
+Create static collections at module scope, and wrap dynamic ones in `React.useMemo()` keyed by
+their data.
+
+**Parameters:**
+
+| Parameter | Type                           | Default | Description                                                              |
+| :-------- | :----------------------------- | :------ | :----------------------------------------------------------------------- |
+| data      | `readonly Item[] \| undefined` | -       | The items or the groups of items, or `undefined` while they are loading. |
+
+**Return Value:**
+
+```tsx
+type ReturnValue = ListboxItemsBuilder<Item>;
+```
+
+### getDraggedItems
+
+Returns the items a Listbox drag carries: the selection when the drag started on a selected
+item, or the item alone. They are captured when the drag starts and stay tied to that drag,
+so a drop handler that awaits still reads its own items.
+
+Accepts the `source` of a drag event or of `Draggable.useActiveDrag()`. For a source that
+no Listbox picked up, returns its `itemId` alone.
+
+**Parameters:**
+
+| Parameter | Type                                                                        | Default | Description                                                                |
+| :-------- | :-------------------------------------------------------------------------- | :------ | :------------------------------------------------------------------------- |
+| source    | `DraggableRoot.Record<ListboxPreview.ReorderProvider.DragPayload, unknown>` | -       | The drag source, whose payload is a `Listbox.ReorderProvider.DragPayload`. |
+
+**Return Value:**
+
+```tsx
+type ReturnValue = ListboxPreview.DraggedItems<Value>;
 ```
 
 ### ItemExternalDropTarget
@@ -424,36 +417,36 @@ Renders a `<div>` element.
 
 **ItemExternalDropTarget Props:**
 
-| Prop                 | Type                                                                                                                                                    | Default | Description                                                                                                                                                                                           |
-| :------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ | :------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| label                | `string`                                                                                                                                                | -       | Specifies the text label to use when the item is matched during keyboard text navigation.                                                                                                             |
-| value                | `TItem`                                                                                                                                                 | -       | The unique value identifying this option.                                                                                                                                                             |
-| accept\*             | `DraggableAccept<unknown>`                                                                                                                              | -       | One or more kinds of external drag sources accepted by this item.                                                                                                                                     |
-| canDrop              | `((context: Listbox.ItemExternalDropTarget.DropContext<TPayload \| unknown, TItem>) => boolean \| 'reject')`                                            | -       | Validates the resolved destination. Return `false` to skip this item and let an&#xA;enclosing target receive the drop, or `'reject'` to block the drop on this item and&#xA;the targets enclosing it. |
-| draggableProps       | `Listbox.Item.DraggableProps`                                                                                                                           | -       | Configures the underlying Draggable.Root without replacing managed reordering.                                                                                                                        |
-| dropDisabled         | `boolean`                                                                                                                                               | `false` | Disables external drops without disabling selection or internal reordering.                                                                                                                           |
-| getDropPosition      | `((context: Listbox.ItemExternalDropTarget.PositionContext<TPayload \| unknown, TItem>) => 'before' \| 'after' \| Listbox.ReorderDropPosition \| null)` | -       | Overrides the default before/after placement. Returning null rejects the drop.                                                                                                                        |
-| nativeButton         | `boolean`                                                                                                                                               | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                                  |
-| onDraggableDrop      | `((eventDetails: Listbox.ItemExternalDropTarget.DropEventDetails<TPayload \| unknown, TItem>) => void)`                                                 | -       | Event handler called when an accepted external drag is dropped on the item.&#xA;Does not insert or remove items. `eventDetails.destination` is where to insert&#xA;the dropped content.               |
-| onDropPositionChange | `((position: Listbox.ReorderDropPosition \| null, eventDetails: Listbox.ItemExternalDropTarget.DropPositionChangeEventDetails) => void)`                | -       | Event handler called when the placement of an incoming drag changes.&#xA;Receives null when the placement clears.                                                                                     |
-| disabled             | `boolean`                                                                                                                                               | `false` | Whether the component should ignore user interaction.                                                                                                                                                 |
-| children             | `React.ReactNode`                                                                                                                                       | -       | -                                                                                                                                                                                                     |
-| className            | `string \| ((state: Listbox.Item.State) => string \| undefined)`                                                                                        | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                              |
-| style                | `React.CSSProperties \| ((state: Listbox.Item.State) => React.CSSProperties \| undefined)`                                                              | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                           |
-| render               | `ReactElement \| ((props: HTMLProps, state: Listbox.Item.State) => ReactElement)`                                                                       | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render.         |
+| Prop                 | Type                                                                                                                                                                  | Default | Description                                                                                                                                                                                                                                |
+| :------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| label                | `string`                                                                                                                                                              | -       | Specifies the text label to use when the item is matched during keyboard text navigation. Defaults to the item text content if not provided. Ignored when the root has `items`. Use the `getLabel` option of `withMetadata()`&#xA;instead. |
+| value\*              | `TItem`                                                                                                                                                               | -       | A unique value that identifies this listbox item.                                                                                                                                                                                          |
+| accept\*             | `DraggableAccept<unknown>`                                                                                                                                            | -       | One or more kinds of external drag sources accepted by this item.                                                                                                                                                                          |
+| canDrop              | `((context: ListboxPreview.ItemExternalDropTarget.DropContext<TPayload \| unknown, TItem>) => boolean \| 'reject')`                                                   | -       | Validates the resolved destination. Return `false` to skip this item and let an&#xA;enclosing target receive the drop, or `'reject'` to block the drop on this item and&#xA;the targets enclosing it.                                      |
+| draggableProps       | `ListboxPreview.Item.DraggableProps`                                                                                                                                  | -       | Options and event handlers for the item's draggable registration when pointer reordering&#xA;is enabled.                                                                                                                                   |
+| dropDisabled         | `boolean`                                                                                                                                                             | `false` | Disables external drops without disabling selection or internal reordering.                                                                                                                                                                |
+| getDropPosition      | `((context: ListboxPreview.ItemExternalDropTarget.PositionContext<TPayload \| unknown, TItem>) => 'before' \| 'after' \| ListboxPreview.ReorderDropPosition \| null)` | -       | Overrides the default before/after placement. Returning null rejects the drop.                                                                                                                                                             |
+| nativeButton         | `boolean`                                                                                                                                                             | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                                                                       |
+| onDraggableDrop      | `((eventDetails: ListboxPreview.ItemExternalDropTarget.DropEventDetails<TPayload \| unknown, TItem>) => void)`                                                        | -       | Event handler called when an accepted external drag is dropped on the item.&#xA;Does not insert or remove items. `eventDetails.destination` is where to insert&#xA;the dropped content.                                                    |
+| onDropPositionChange | `((position: ListboxPreview.ReorderDropPosition \| null, eventDetails: ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventDetails) => void)`                | -       | Event handler called when the placement of an incoming drag changes.&#xA;Receives null when the placement clears.                                                                                                                          |
+| disabled             | `boolean`                                                                                                                                                             | `false` | Whether the component should ignore user interaction. Ignored when the root has `items`. Use the `isDisabled` option of `withMetadata()`&#xA;instead.                                                                                      |
+| children             | `React.ReactNode`                                                                                                                                                     | -       | -                                                                                                                                                                                                                                          |
+| className            | `string \| ((state: ListboxPreview.Item.State) => string \| undefined)`                                                                                               | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                                                                   |
+| style                | `React.CSSProperties \| ((state: ListboxPreview.Item.State) => React.CSSProperties \| undefined)`                                                                     | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                                                                |
+| render               | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Item.State) => ReactElement)`                                                                              | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render.                                              |
 
 **ItemExternalDropTarget Data Attributes:**
 
-| Attribute          | Type | Description                                                                                                                                                                                                                                                                                                                                    |
-| :----------------- | :--- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| data-selected      | -    | Present when the listbox item is selected.                                                                                                                                                                                                                                                                                                     |
-| data-highlighted   | -    | Present when the listbox item is highlighted.                                                                                                                                                                                                                                                                                                  |
-| data-dragging      | -    | Present only on the item physically picked up. Managed by the drag engine.                                                                                                                                                                                                                                                                     |
-| data-disabled      | -    | Present when the listbox item is disabled.                                                                                                                                                                                                                                                                                                     |
-| data-drag-over     | -    | Present when the item is the current pointer reordering or external drop destination.&#xA;Follows the resolved destination, which `getDropPosition` can redirect, rather than the row&#xA;under the pointer.                                                                                                                                   |
-| data-drop-position | -    | The reordering or external drop destination: before or after.                                                                                                                                                                                                                                                                                  |
-| data-moving        | -    | Present while the item participates in an active pointer reorder, including&#xA;selected items moving with the picked-up item. Items disabled for reordering are excluded.&#xA;Removed when the gesture ends or is canceled; not set by keyboard reordering.&#xA;Unlike `data-dragging`, this does not mean the item was physically picked up. |
-| data-settling      | -    | Present on the item picked up after a pointer drop, until its drag preview's ending&#xA;animation finishes. Managed by the drag engine.                                                                                                                                                                                                        |
+| Attribute          | Type                  | Description                                                                                                                                                                                                                                                                                                                                           |
+| :----------------- | :-------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| data-selected      | -                     | Present when the listbox item is selected.                                                                                                                                                                                                                                                                                                            |
+| data-highlighted   | -                     | Present when the listbox item is highlighted, by focus or by the pointer moving over it.                                                                                                                                                                                                                                                              |
+| data-dragging      | -                     | Present only on the item physically picked up. Managed by the drag engine.                                                                                                                                                                                                                                                                            |
+| data-disabled      | -                     | Present when the listbox item is disabled.                                                                                                                                                                                                                                                                                                            |
+| data-drag-over     | -                     | Present when the item is the current pointer reordering or external drop destination.&#xA;Follows the resolved destination, which `getDropPosition` can redirect, rather than the item&#xA;under the pointer.                                                                                                                                         |
+| data-drop-position | `'before' \| 'after'` | The reordering or external drop destination: before or after.                                                                                                                                                                                                                                                                                         |
+| data-moving        | -                     | Present while the item participates in an active pointer reorder, including the selected&#xA;items that move with the item picked up. Items that can't be reordered are excluded.&#xA;Removed when the gesture ends or is canceled; not set by keyboard reordering.&#xA;Unlike `data-dragging`, this does not mean the item was physically picked up. |
+| data-settling      | -                     | Present on the item picked up after a pointer drop, until its drag preview's ending&#xA;animation finishes. Managed by the drag engine.                                                                                                                                                                                                               |
 
 ### ItemExternalDropTarget.Props
 
@@ -462,7 +455,7 @@ Re-export of [ItemExternalDropTarget](#itemexternaldroptarget) props.
 ### ItemExternalDropTarget.State
 
 ```typescript
-type ListboxItemExternalDropTargetState = {
+type ListboxPreviewItemExternalDropTargetState = {
   /** Whether the item should ignore user interaction. */
   disabled: boolean;
   /** Whether the item is selected. */
@@ -470,22 +463,13 @@ type ListboxItemExternalDropTargetState = {
   /** Whether the item is highlighted. */
   highlighted: boolean;
   /**
-   * Whether the item participates in the active pointer reordering operation.
-   * Includes the item physically picked up and any other selected items included
-   * in the move. Selected items disabled for reordering are excluded.
-   * Remains true throughout the gesture, including live reordering, and resets
-   * when the gesture ends or is canceled. Not set by keyboard reordering.
-   * Exposed as `data-moving`. The drag engine separately sets `data-dragging`
-   * only on the item physically picked up.
+   * Whether the item participates in an active pointer reorder: the item picked up, and the
+   * selected items that move with it. Not set by keyboard reordering.
    */
   moving: boolean;
-  /**
-   * Whether the item is the current pointer reordering or external drop destination.
-   * True when `dropPosition` is `before` or `after`.
-   * Exposed as `data-drag-over`.
-   */
+  /** Whether the item is the current pointer reordering or external drop destination. */
   dragOver: boolean;
-  /** The current pointer reordering or external drop destination on this item. */
+  /** Where the current pointer reordering or external drop lands relative to the item. */
   dropPosition: 'before' | 'after' | null;
 };
 ```
@@ -493,19 +477,19 @@ type ListboxItemExternalDropTargetState = {
 ### ItemExternalDropTarget.DropContext
 
 ```typescript
-type ListboxItemExternalDropTargetDropContext<TPayload = unknown, TItem = unknown> = {
+type ListboxPreviewItemExternalDropTargetDropContext<TPayload = unknown, TItem = any> = {
   /** Where the drop lands relative to the item under the pointer. */
-  dropPosition: Listbox.ReorderDropPosition;
+  dropPosition: ListboxReorderDropPosition;
   /**
    * Where to insert the dropped content in the listbox: the index across the entire
    * list, including groups. Not relative to the group.
    */
   destination: ListboxReorderDestination;
   /** The incoming drag source. */
-  source: DraggableRootRecord<TPayload, unknown>;
+  source: DraggableRoot.Record<TPayload, unknown>;
   /** The item under the pointer. */
   item: TItem;
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   /** The zero-based index across the entire list, including all groups. */
   index: number;
   /** The ID of the item's group, or null when it isn't in a group. */
@@ -518,7 +502,7 @@ type ListboxItemExternalDropTargetDropContext<TPayload = unknown, TItem = unknow
 ### ItemExternalDropTarget.DropEventDetails
 
 ```typescript
-type ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = unknown> = {
+type ListboxPreviewItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = any> = {
   /** The reason for the event. */
   reason: 'drop';
   /** The native event associated with the custom event. */
@@ -536,7 +520,7 @@ type ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = u
   /** The pointer position and drop targets, now and at previous moments of the drag. */
   location: DraggableLocationHistory;
   /** Where the drop lands relative to the item under the pointer. */
-  dropPosition: Listbox.ReorderDropPosition;
+  dropPosition: ListboxReorderDropPosition;
   /**
    * Where to insert the dropped content in the listbox: the index across the entire
    * list, including groups. Not relative to the group.
@@ -544,7 +528,7 @@ type ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = u
   destination: ListboxReorderDestination;
   /** The item under the pointer. */
   item: TItem;
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   /** The zero-based index across the entire list, including all groups. */
   index: number;
   /** The ID of the item's group, or null when it isn't in a group. */
@@ -557,13 +541,13 @@ type ListboxItemExternalDropTargetDropEventDetails<TPayload = unknown, TItem = u
 ### ItemExternalDropTarget.DropEventReason
 
 ```typescript
-type ListboxItemExternalDropTargetDropEventReason = 'drop';
+type ListboxPreviewItemExternalDropTargetDropEventReason = 'drop';
 ```
 
 ### ItemExternalDropTarget.DropPositionChangeEventDetails
 
 ```typescript
-type ListboxItemExternalDropTargetDropPositionChangeEventDetails =
+type ListboxPreviewItemExternalDropTargetDropPositionChangeEventDetails =
   | { reason: 'escape-key'; event: KeyboardEvent; location: DraggableLocationHistory }
   | { reason: 'pointer'; event: PointerEvent; location: DraggableLocationHistory }
   | { reason: 'imperative-action'; event: Event; location: DraggableLocationHistory }
@@ -588,7 +572,7 @@ type ListboxItemExternalDropTargetDropPositionChangeEventDetails =
 ### ItemExternalDropTarget.DropPositionChangeEventReason
 
 ```typescript
-type ListboxItemExternalDropTargetDropPositionChangeEventReason =
+type ListboxPreviewItemExternalDropTargetDropPositionChangeEventReason =
   | 'escape-key'
   | 'pointer'
   | 'imperative-action'
@@ -609,12 +593,12 @@ type ListboxItemExternalDropTargetDropPositionChangeEventReason =
 ### ItemExternalDropTarget.PositionContext
 
 ```typescript
-type ListboxItemExternalDropTargetPositionContext<TPayload = unknown, TItem = unknown> = {
+type ListboxPreviewItemExternalDropTargetPositionContext<TPayload = unknown, TItem = any> = {
   /** The incoming drag source. */
-  source: DraggableRootRecord<TPayload, unknown>;
+  source: DraggableRoot.Record<TPayload, unknown>;
   /** The item under the pointer. */
   item: TItem;
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   /** The zero-based index across the entire list, including all groups. */
   index: number;
   /** The ID of the item's group, or null when it isn't in a group. */
@@ -626,53 +610,92 @@ type ListboxItemExternalDropTargetPositionContext<TPayload = unknown, TItem = un
 
 ### KeyboardReorderProvider
 
-Enables keyboard reordering with Alt+Arrow keys in the listbox it wraps.
+Enables keyboard reordering in the listbox it wraps, including moving selected items.
+Reordering is unavailable while the Listbox is disabled.
 Renders a visually hidden announcement region inside the listbox.
 
 **KeyboardReorderProvider Props:**
 
-| Prop              | Type                                                                                  | Default | Description                                                                                                                                                                         |
-| :---------------- | :------------------------------------------------------------------------------------ | :------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| canMoveItems      | `((move: Listbox.ReorderMove<Value>) => boolean)`                                     | -       | Applies the same movement rules to keyboard and pointer reordering.                                                                                                                 |
-| getAnnouncement   | `((parameters: Listbox.ReorderAnnouncementParameters<Value>) => string \| undefined)` | -       | Customizes polite announcements for keyboard moves and final pointer outcomes.&#xA;Return `undefined` to use the default text.                                                      |
-| isItemReorderable | `((value: Value, details: Listbox.ReorderItemDetails) => boolean)`                    | -       | Whether an item can be moved. Receives the item's value, then its ID and position.&#xA;Return `false` to keep it in place while it stays selectable and available as a destination. |
-| onItemsReorder\*  | `((items: Value[], eventDetails: Listbox.ItemsReorderEventDetails<Value>) => void)`   | -       | Event handler called when reordering proposes a new order, with all values in that order.&#xA;Render the items in this order to accept the move.                                    |
-| disabled          | `boolean`                                                                             | `false` | Disables keyboard and pointer reordering.                                                                                                                                           |
-| children          | `React.ReactNode`                                                                     | -       | -                                                                                                                                                                                   |
+| Prop              | Type                                                                                         | Default | Description                                                                                                                                                                                                                                                                                                        |
+| :---------------- | :------------------------------------------------------------------------------------------- | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| canMoveItems      | `((move: ListboxPreview.ReorderMove<Value>) => boolean)`                                     | -       | Additional move restrictions, applied to keyboard and pointer reordering.                                                                                                                                                                                                                                          |
+| getAnnouncement   | `((parameters: ListboxPreview.ReorderAnnouncementParameters<Value>) => string \| undefined)` | -       | Customizes polite announcements for keyboard moves and final pointer outcomes.&#xA;Return `undefined` to use the default text.                                                                                                                                                                                     |
+| isItemReorderable | `((value: Value, details: ListboxPreview.ReorderItemDetails) => boolean)`                    | -       | Whether an item can be moved. Receives the item's value, then its ID and position.&#xA;Return `false` to keep it in place while it stays selectable and available as a destination;&#xA;its `Listbox.ReorderHandle` then has `data-disabled`.&#xA;Memoize this function: a new one is called again for every item. |
+| onItemsReorder\*  | `((values: Value[], eventDetails: ListboxPreview.ItemsReorderEventDetails<Value>) => void)`  | -       | Event handler called when reordering proposes a new order, with all values in that order.&#xA;Render the items in this order to accept the move.                                                                                                                                                                   |
+| disabled          | `boolean`                                                                                    | `false` | Whether reordering is disabled.&#xA;Reordering is also unavailable while the Listbox is disabled.                                                                                                                                                                                                                  |
+| children          | `React.ReactNode`                                                                            | -       | -                                                                                                                                                                                                                                                                                                                  |
 
 ### KeyboardReorderProvider.Props
 
 Re-export of [KeyboardReorderProvider](#keyboardreorderprovider) props.
 
-### LoadingTrigger
-
-A sentinel element that triggers loading more items when scrolled into view.
-Renders a `<div>` element.
-
-Place at the end of the listbox items. When it becomes visible in the
-scrollable list container, the `onLoadMore` callback on `Listbox.Root` is called.
-
-**LoadingTrigger Props:**
-
-| Prop        | Type                                                                                                 | Default | Description                                                                                                                                                                                   |
-| :---------- | :--------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className   | `string \| ((state: Listbox.LoadingTrigger.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style       | `React.CSSProperties \| ((state: Listbox.LoadingTrigger.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| keepMounted | `boolean`                                                                                            | -       | Whether to keep the HTML element in the DOM when not loading.                                                                                                                                 |
-| render      | `ReactElement \| ((props: HTMLProps, state: Listbox.LoadingTrigger.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
-
-### LoadingTrigger.Props
-
-Re-export of [LoadingTrigger](#loadingtrigger) props.
-
-### LoadingTrigger.State
+### KeyboardReorderProvider.State
 
 ```typescript
-type ListboxLoadingTriggerState = {
-  /** Whether items are currently being loaded. */
-  loading: boolean;
-};
+type ListboxPreviewKeyboardReorderProviderState = {};
 ```
+
+### ListboxItemCollection
+
+A collection created by `Listbox.createItems(data).withMetadata()`. Pass it to the root's
+`items` prop.
+
+`Value` is the type `getValue` returns, which is what an item's `value` is.
+
+**Methods:**
+
+```typescript
+function get(value: Value): Item | undefined;
+```
+
+Returns the item with a value, or `undefined` when there's none.
+
+```typescript
+function map(callback: (item: Item, index: number) => Result): Result[];
+```
+
+Calls a function for each item, in order, and returns the results. Use it to render the items,
+so they stay in the collection's order. The items of grouped data are visited without their
+groups.
+
+### ListboxItemsBuilder
+
+The result of `Listbox.createItems()`. It becomes a collection once `withMetadata()` is called.
+
+**Methods:**
+
+```typescript
+function withGroups(
+  options: CreateListboxGroupsOptions<Item, Child>,
+): ListboxItemsMetadataBuilder<Child>;
+```
+
+Treats the data as groups of items. A group's items are the array `getChildren` returns, and
+`withMetadata()` then describes those items.
+
+```typescript
+function withMetadata(
+  options: CreateListboxItemsOptions<Item, ListboxPrimitiveValue>,
+): ListboxItemCollection<Item, ListboxPrimitiveValue>;
+```
+
+Sets how the listbox reads an item's value, label and disabled state, and returns the
+collection to pass to the root's `items` prop.
+
+### ListboxItemsMetadataBuilder
+
+Grouped data whose items `withMetadata()` still has to describe. Returned by `withGroups()`.
+
+**Methods:**
+
+```typescript
+function withMetadata(
+  options: CreateListboxItemsOptions<Item, ListboxPrimitiveValue>,
+): ListboxItemCollection<Item, ListboxPrimitiveValue>;
+```
+
+Sets how the listbox reads an item's value, label and disabled state, and returns the
+collection to pass to the root's `items` prop.
 
 ### ReorderHandle
 
@@ -700,7 +723,7 @@ Re-export of [ReorderHandle](#reorderhandle) props.
 ### ReorderHandle.State
 
 ```typescript
-type ListboxReorderHandleState = {
+type ListboxPreviewReorderHandleState = {
   /** Whether the draggable is disabled. */
   disabled: boolean;
 };
@@ -708,21 +731,21 @@ type ListboxReorderHandleState = {
 
 ### ReorderPreview
 
-Customizes or hides the pointer preview. Render inside a reorderable item.
-Renders a `<div>` element, which is copied beside the dragged item while dragging.
+Shows a preview that follows the pointer while the item is dragged. Render inside a
+reorderable item. Without children, it renders the item again.
+Renders a `<div>` element, or the item's element when empty, in a portal.
 
 **ReorderPreview Props:**
 
-| Prop      | Type                                                                                                   | Default    | Description                                                                                                                                                                                                                                     |
-| :-------- | :----------------------------------------------------------------------------------------------------- | :--------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| modifiers | `DraggableRootModifiers`                                                                               | -          | One or more modifiers that constrain the preview only. The drop position still&#xA;follows the pointer. To constrain the drag itself, use `modifiers` on `Draggable.Root`.                                                                      |
-| offset    | `DraggablePreviewOffset`                                                                               | `'source'` | Where the preview sits relative to the pointer.                                                                                                                                                                                                 |
-| container | `DraggablePreviewContainer`                                                                            | -          | Where to insert the preview element in the DOM. Defaults to the end of the&#xA;source's parent, so the same CSS applies to it. Pass a container to keep&#xA;selectors such as `:last-child` on the source's siblings unchanged during the drag. |
-| disabled  | `boolean`                                                                                              | `false`    | Whether to hide the preview. The drag continues while no preview is shown.                                                                                                                                                                      |
-| children  | `React.ReactNode \| ((parameters: Listbox.ReorderPreview.RenderParameters<Value>) => React.ReactNode)` | -          | Preview content. A callback returning null hides the preview. It runs when the&#xA;drag starts, and again on each `Draggable.updatePreview()`.                                                                                                  |
-| className | `string \| ((state: DraggablePreviewState) => string \| undefined)`                                    | -          | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                                                                        |
-| style     | `React.CSSProperties \| ((state: DraggablePreviewState) => React.CSSProperties \| undefined)`          | -          | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                                                                     |
-| render    | `ReactElement \| ((props: HTMLProps, state: DraggablePreviewState) => ReactElement)`                   | -          | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render.                                                   |
+| Prop      | Type                                                                                          | Default         | Description                                                                                                                                                                                   |
+| :-------- | :-------------------------------------------------------------------------------------------- | :-------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| modifiers | `DraggableRoot.Modifiers`                                                                     | -               | One or more modifiers that constrain the preview only. The drop position still&#xA;follows the pointer. Read when the preview first renders.                                                  |
+| offset    | `DraggablePositioner.Offset`                                                                  | `'source'`      | Where the preview sits relative to the pointer. Read when the preview first renders.                                                                                                          |
+| container | `HTMLElement \| ShadowRoot \| React.RefObject<HTMLElement \| ShadowRoot \| null> \| null`     | `document.body` | A parent element to render the preview's portal into.                                                                                                                                         |
+| children  | `React.ReactNode \| ((draggedItems: ListboxPreview.DraggedItems<Value>) => React.ReactNode)`  | -               | The preview content. Pass a function to build it from the dragged items.&#xA;Omit it to render the item again.                                                                                |
+| className | `string \| ((state: DraggablePreviewState) => string \| undefined)`                           | -               | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: DraggablePreviewState) => React.CSSProperties \| undefined)` | -               | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: DraggablePreviewState) => ReactElement)`          | -               | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 **ReorderPreview Data Attributes:**
 
@@ -746,62 +769,49 @@ Re-export of [ReorderPreview](#reorderpreview) props.
 ### ReorderPreview.State
 
 ```typescript
-type ListboxReorderPreviewState = {};
-```
-
-### ReorderPreview.RenderParameters
-
-```typescript
-type ListboxReorderPreviewRenderParameters<Value = any> = {
-  /** The ids of the dragged items. */
-  itemIds: Listbox.ItemId[];
-  /** The dragged items. */
-  items: Value[];
-  /**
-   * The drag source. To show drag state in the preview, store it with
-   * `source.updateDragData()` and call `Draggable.updatePreview()` from a drag handler.
-   */
-  source: DraggableRoot.Record<ListboxReorderDragPayload<Value>, unknown>;
-  /** The pointer position and drop targets when the preview renders. */
-  location: Draggable.LocationHistory;
-};
+type ListboxPreviewReorderPreviewState = {};
 ```
 
 ### ReorderProvider
 
 Enables keyboard and pointer reordering in the listbox it wraps, with automatic item registration.
+Provides drop placement and cancellation for live reordering.
+Reordering is unavailable while the Listbox is disabled.
 Renders a visually hidden announcement region inside the listbox.
 
 **ReorderProvider Props:**
 
-| Prop                 | Type                                                                                                                              | Default  | Description                                                                                                                                                                                                        |
-| :------------------- | :-------------------------------------------------------------------------------------------------------------------------------- | :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| canMoveItems         | `((move: Listbox.ReorderMove<Value>) => boolean)`                                                                                 | -        | Applies the same movement rules to keyboard and pointer reordering.                                                                                                                                                |
-| getAnnouncement      | `((parameters: Listbox.ReorderAnnouncementParameters<Value>) => string \| undefined)`                                             | -        | Customizes polite announcements for keyboard moves and final pointer outcomes.&#xA;Return `undefined` to use the default text.                                                                                     |
-| getDropPosition      | `((context: Listbox.ReorderProvider.PositionContext<Value>) => 'before' \| 'after' \| Listbox.ReorderDropPosition \| null)`       | -        | Resolves pointer placement. Returning null disallows dropping at this position.                                                                                                                                    |
-| isItemReorderable    | `((value: Value, details: Listbox.ReorderItemDetails) => boolean)`                                                                | -        | Whether an item can be moved. Receives the item's value, then its ID and position.&#xA;Return `false` to keep it in place while it stays selectable and available as a destination.                                |
-| kind                 | `DraggableKind<Listbox.ReorderProvider.DragPayload<Value>, any>`                                                                  | -        | An explicit kind for integrating reordering with external drag sources and targets.                                                                                                                                |
-| onDropPositionChange | `((position: Listbox.ReorderDropPosition \| null, eventDetails: Listbox.ReorderProvider.DropPositionChangeEventDetails) => void)` | -        | Event handler called when pointer placement changes.&#xA;Receives null when an existing placement is cleared.                                                                                                      |
-| onItemsReorder\*     | `((items: Value[], eventDetails: Listbox.ItemsReorderEventDetails<Value>) => void)`                                               | -        | Event handler called when reordering proposes a new order, with all values in that order.&#xA;Render the items in this order to accept the move.                                                                   |
-| onReorderEnd         | `((eventDetails: Listbox.ReorderProvider.ReorderEndEventDetails) => void)`                                                        | -        | Event handler called once when pointer reordering ends, after the final move or rollback&#xA;is proposed. `eventDetails.itemIds` lists the dragged items, and&#xA;`eventDetails.outcome` tells whether they moved. |
-| reorderOn            | `'drop' \| 'move'`                                                                                                                | `'drop'` | When pointer reordering updates the items. Live moves are restored on cancellation&#xA;unless an external reorder conflicts with the drag.                                                                         |
-| disabled             | `boolean`                                                                                                                         | `false`  | Disables keyboard and pointer reordering.                                                                                                                                                                          |
-| children             | `React.ReactNode`                                                                                                                 | -        | -                                                                                                                                                                                                                  |
+| Prop                 | Type                                                                                                                                            | Default  | Description                                                                                                                                                                                                                                                                                                        |
+| :------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- | :------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| canMoveItems         | `((move: ListboxPreview.ReorderMove<Value>) => boolean)`                                                                                        | -        | Additional move restrictions, applied to keyboard and pointer reordering.                                                                                                                                                                                                                                          |
+| getAnnouncement      | `((parameters: ListboxPreview.ReorderAnnouncementParameters<Value>) => string \| undefined)`                                                    | -        | Customizes polite announcements for keyboard moves and final pointer outcomes.&#xA;Return `undefined` to use the default text.                                                                                                                                                                                     |
+| getDropPosition      | `((context: ListboxPreview.ReorderProvider.PositionContext<Value>) => 'before' \| 'after' \| ListboxPreview.ReorderDropPosition \| null)`       | -        | Resolves pointer placement. Returning null disallows dropping at this position.&#xA;By default, the first half of a row drops before it, and the second half after it.&#xA;Doesn't run for disabled rows.                                                                                                          |
+| isItemReorderable    | `((value: Value, details: ListboxPreview.ReorderItemDetails) => boolean)`                                                                       | -        | Whether an item can be moved. Receives the item's value, then its ID and position.&#xA;Return `false` to keep it in place while it stays selectable and available as a destination;&#xA;its `Listbox.ReorderHandle` then has `data-disabled`.&#xA;Memoize this function: a new one is called again for every item. |
+| kind                 | `Draggable.Kind<ListboxPreview.ReorderProvider.DragPayload, any>`                                                                               | -        | An explicit kind for integrating reordering with external drag sources and targets.                                                                                                                                                                                                                                |
+| onDropPositionChange | `((position: ListboxPreview.ReorderDropPosition \| null, eventDetails: ListboxPreview.ReorderProvider.DropPositionChangeEventDetails) => void)` | -        | Event handler called when pointer placement changes.&#xA;Receives null when an existing placement is cleared.                                                                                                                                                                                                      |
+| onItemsReorder\*     | `((values: Value[], eventDetails: ListboxPreview.ItemsReorderEventDetails<Value>) => void)`                                                     | -        | Event handler called when reordering proposes a new order, with all values in that order.&#xA;Render the items in this order to accept the move.                                                                                                                                                                   |
+| onReorderEnd         | `((eventDetails: ListboxPreview.ReorderProvider.ReorderEndEventDetails) => void)`                                                               | -        | Event handler called once when pointer reordering ends, after the final move or rollback&#xA;is proposed. `eventDetails.itemIds` lists the dragged items, and&#xA;`eventDetails.outcome` tells whether they moved.                                                                                                 |
+| reorderOn            | `'drop' \| 'move'`                                                                                                                              | `'drop'` | When pointer reordering updates the items. Live moves are restored on cancellation&#xA;unless an external reorder conflicts with the drag.                                                                                                                                                                         |
+| disabled             | `boolean`                                                                                                                                       | `false`  | Whether reordering is disabled.&#xA;Reordering is also unavailable while the Listbox is disabled.                                                                                                                                                                                                                  |
+| children             | `React.ReactNode`                                                                                                                               | -        | -                                                                                                                                                                                                                                                                                                                  |
 
 ### ReorderProvider.Props
 
 Re-export of [ReorderProvider](#reorderprovider) props.
 
+### ReorderProvider.State
+
+```typescript
+type ListboxPreviewReorderProviderState = {};
+```
+
 ### ReorderProvider.DragPayload
 
 ```typescript
-type ListboxReorderProviderDragPayload<Value = any> = {
-  /** The ID of the item the drag started on. */
-  itemId: Listbox.ItemId;
-  /** The IDs of the dragged items, in list order. */
-  itemIds: Listbox.ItemId[];
-  items: Value[];
-  /** Identifies the list that owns this drag. */
+type ListboxPreviewReorderProviderDragPayload = {
+  /** The ID of the row. On a drag source, the item the drag started on. */
+  itemId: ListboxItemId;
+  /** Opaque identity of the collection that owns this drag. */
   collectionId: {};
 };
 ```
@@ -809,7 +819,7 @@ type ListboxReorderProviderDragPayload<Value = any> = {
 ### ReorderProvider.DropPositionChangeEventDetails
 
 ```typescript
-type ListboxReorderProviderDropPositionChangeEventDetails =
+type ListboxPreviewReorderProviderDropPositionChangeEventDetails =
   | { reason: 'escape-key'; event: KeyboardEvent; location: DraggableLocationHistory }
   | { reason: 'pointer'; event: PointerEvent; location: DraggableLocationHistory }
   | { reason: 'imperative-action'; event: Event; location: DraggableLocationHistory }
@@ -834,7 +844,7 @@ type ListboxReorderProviderDropPositionChangeEventDetails =
 ### ReorderProvider.DropPositionChangeEventReason
 
 ```typescript
-type ListboxReorderProviderDropPositionChangeEventReason =
+type ListboxPreviewReorderProviderDropPositionChangeEventReason =
   | 'escape-key'
   | 'pointer'
   | 'imperative-action'
@@ -855,10 +865,10 @@ type ListboxReorderProviderDropPositionChangeEventReason =
 ### ReorderProvider.PositionContext
 
 ```typescript
-type ListboxReorderProviderPositionContext<Value = any> = {
-  /** The application value of the row under the pointer. */
+type ListboxPreviewReorderProviderPositionContext<Value = any> = {
+  /** The value of the row under the pointer. */
   item: Value;
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   /** The zero-based index across the entire list, including all groups, before this drop. */
   index: number;
   /** The ID of the item's group, or null when it isn't in a group. */
@@ -868,17 +878,21 @@ type ListboxReorderProviderPositionContext<Value = any> = {
    * The same as `target.getLocalPoint()`.
    */
   getLocalPoint: () => DraggableTargetLocalPoint;
-  /** The row under the pointer. Its payload identifies the row, not the dragged items. */
-  target: DraggableTargetRecord<ListboxReorderDragPayload<Value>, unknown>;
-  /** The item being dragged. */
-  source: DraggableRootRecord<ListboxReorderDragPayload<Value>, unknown>;
+  /** The IDs of the dragged items, in list order. */
+  itemIds: ListboxItemId[];
+  /** The values of the dragged items, captured when the drag started. */
+  items: Value[];
+  /** The drop target record of the row under the pointer. */
+  target: DraggableTarget.Record<ListboxReorderProviderDragPayload, unknown>;
+  /** The drag source. */
+  source: DraggableRoot.Record<ListboxReorderProviderDragPayload, unknown>;
 };
 ```
 
 ### ReorderProvider.ReorderEndEventDetails
 
 ```typescript
-type ListboxReorderProviderReorderEndEventDetails = (
+type ListboxPreviewReorderProviderReorderEndEventDetails = (
   | { reason: 'escape-key'; event: KeyboardEvent }
   | { reason: 'imperative-action'; event: Event }
   | { reason: 'tab-key'; event: KeyboardEvent }
@@ -895,7 +909,7 @@ type ListboxReorderProviderReorderEndEventDetails = (
   /** The pointer position and drop targets, now and at previous moments of the drag. */
   location: DraggableLocationHistory;
   /** The IDs of the items that were dragged. */
-  itemIds: Listbox.ItemId[];
+  itemIds: ListboxItemId[];
   /**
    * How the reorder ended:
    * - `'moved'`: the items moved, including onto another listbox or drop target.
@@ -903,14 +917,14 @@ type ListboxReorderProviderReorderEndEventDetails = (
    * - `'canceled'`: the reorder was canceled or rolled back. The drag was canceled, it was
    *   released where the items can't move, or `onItemsReorder` canceled the move.
    */
-  outcome: Listbox.ReorderProvider.ReorderOutcome;
+  outcome: ListboxReorderProviderReorderOutcome;
 };
 ```
 
 ### ReorderProvider.ReorderEndEventReason
 
 ```typescript
-type ListboxReorderProviderReorderEndEventReason =
+type ListboxPreviewReorderProviderReorderEndEventReason =
   | 'escape-key'
   | 'imperative-action'
   | 'tab-key'
@@ -928,18 +942,68 @@ type ListboxReorderProviderReorderEndEventReason =
 ### ReorderProvider.ReorderOutcome
 
 ```typescript
-type ListboxReorderProviderReorderOutcome = 'moved' | 'unchanged' | 'canceled';
+type ListboxPreviewReorderProviderReorderOutcome = 'moved' | 'unchanged' | 'canceled';
 ```
 
 ## Additional Types
 
-### Listbox.ItemId
+### CreateListboxGroupsOptions
+
+```typescript
+type CreateListboxGroupsOptions<Group, Item> = {
+  /** Returns the items of a group. */
+  getChildren: (group: Group) => Item[];
+};
+```
+
+### CreateListboxItemsOptions
+
+```typescript
+type CreateListboxItemsOptions<Item, Key extends ListboxPrimitiveValue> = {
+  /**
+   * Projects an item to the primitive value that identifies it. Each item must derive a unique
+   * value. Prefer stable IDs from your application data.
+   *
+   * Give each `Listbox.Item` this value as its `value`. The selection holds the same values.
+   */
+  getValue: (item: Item) => Key;
+  /** Projects an item to the label used for typeahead. */
+  getLabel: (item: Item) => string;
+  /**
+   * Whether an item is disabled. Users can't select a disabled item, including with Ctrl/Cmd+A or
+   * a range that reaches items that aren't rendered. With multiple selection, they can't deselect
+   * one either.
+   * @default () => false
+   */
+  isDisabled?: (item: Item) => boolean;
+};
+```
+
+### ListboxDraggedItems
+
+The items a Listbox drag carries, as `Listbox.getDraggedItems()` returns them.
+
+```typescript
+type ListboxDraggedItems<Value = any> = {
+  /** The IDs of the dragged items, in list order. */
+  itemIds: ListboxItemId[];
+  /**
+   * The values of the dragged items, in the order of `itemIds`, captured when the drag started.
+   * Values are not deep-cloned.
+   */
+  items: Value[];
+};
+```
+
+### ListboxItemId
 
 ```typescript
 type ListboxItemId = string | number;
 ```
 
-### Listbox.ItemsReorderEventDetails
+### ListboxItemsReorderEventDetails
+
+The event details passed to `onItemsReorder`.
 
 ```typescript
 type ListboxItemsReorderEventDetails<Value = any> = {
@@ -953,22 +1017,84 @@ type ListboxItemsReorderEventDetails<Value = any> = {
   isCanceled: boolean;
   /** Indicates whether the event is allowed to propagate. */
   isPropagationAllowed: boolean;
-  /** The element that triggered the event, if applicable. */
+  /**
+   * The element that triggered the event, if applicable.
+   * When a popup closes for a reason that names no element, such as Escape or an outside press,
+   * this is the trigger the popup was opened from, as long as it's still in the document.
+   * Navigation Menu leaves it unset.
+   */
   trigger: Element | undefined;
-  items: Listbox.ReorderItem<Value>[];
+  /** Items being moved, in list order. */
+  items: ListboxReorderItem<Value>[];
+  /** Insertion position before removing the moved items from their original positions. */
   destination: ListboxReorderDestination;
   reason: 'keyboard' | 'drag';
   /** Complete proposed order, including group membership. Use this when moving items between groups. */
-  order: Listbox.ReorderItem<Value>[];
+  order: ListboxReorderItem<Value>[];
 };
 ```
 
-### Listbox.ReorderAnnouncementParameters
+### ListboxPreview.DraggedItems
+
+The items a Listbox drag carries, as `Listbox.getDraggedItems()` returns them.
 
 ```typescript
-type ListboxReorderAnnouncementParameters<Value = any> = {
+type ListboxPreviewDraggedItems<Value = any> = {
+  /** The IDs of the dragged items, in list order. */
+  itemIds: ListboxItemId[];
+  /**
+   * The values of the dragged items, in the order of `itemIds`, captured when the drag started.
+   * Values are not deep-cloned.
+   */
+  items: Value[];
+};
+```
+
+### ListboxPreview.ItemId
+
+```typescript
+type ListboxPreviewItemId = string | number;
+```
+
+### ListboxPreview.ItemsReorderEventDetails
+
+The event details passed to `onItemsReorder`.
+
+```typescript
+type ListboxPreviewItemsReorderEventDetails<Value = any> = {
+  /** The native event associated with the custom event. */
+  event: Event;
+  /** Cancels Base UI from handling the event. */
+  cancel: () => void;
+  /** Allows the event to propagate in cases where Base UI will stop the propagation. */
+  allowPropagation: () => void;
+  /** Indicates whether the event has been canceled. */
+  isCanceled: boolean;
+  /** Indicates whether the event is allowed to propagate. */
+  isPropagationAllowed: boolean;
+  /**
+   * The element that triggered the event, if applicable.
+   * When a popup closes for a reason that names no element, such as Escape or an outside press,
+   * this is the trigger the popup was opened from, as long as it's still in the document.
+   * Navigation Menu leaves it unset.
+   */
+  trigger: Element | undefined;
+  /** Items being moved, in list order. */
+  items: ListboxReorderItem<Value>[];
+  /** Insertion position before removing the moved items from their original positions. */
+  destination: ListboxReorderDestination;
+  reason: 'keyboard' | 'drag';
+  /** Complete proposed order, including group membership. Use this when moving items between groups. */
+  order: ListboxReorderItem<Value>[];
+};
+```
+
+### ListboxPreview.ReorderAnnouncementParameters
+
+```typescript
+type ListboxPreviewReorderAnnouncementParameters<Value = any> = {
   /** Moved items with their current values and positions. */
-  items: Listbox.ReorderItem<Value>[];
+  items: ListboxReorderItem<Value>[];
   /**
    * Resulting position of the first moved item, or null if none remain or nothing moved.
    * The index is relative to the whole list after the operation.
@@ -985,12 +1111,30 @@ type ListboxReorderAnnouncementParameters<Value = any> = {
 };
 ```
 
-### Listbox.ReorderDropPosition
+### ListboxPreview.ReorderDestination
+
+Where reordering inserts the moved items.
 
 ```typescript
-type ListboxReorderDropPosition = {
+type ListboxPreviewReorderDestination = {
+  /**
+   * Zero-based insertion index across the entire list, including all groups,
+   * before removing the moved items. This is not an index within the destination group.
+   */
+  index: number;
+  /** Group of the destination item, or null for ungrouped items. */
+  groupId: string | null;
+};
+```
+
+### ListboxPreview.ReorderDropPosition
+
+Where a pointer reorder or an external drop lands.
+
+```typescript
+type ListboxPreviewReorderDropPosition = {
   /** The ID of the item the drop is placed against. */
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   placement: 'before' | 'after';
   /**
    * Override the zero-based insertion index across the entire list, including all
@@ -1000,12 +1144,14 @@ type ListboxReorderDropPosition = {
 };
 ```
 
-### Listbox.ReorderItem
+### ListboxPreview.ReorderItem
+
+An item that reordering moves, with its position before the move.
 
 ```typescript
-type ListboxReorderItem<Value = any> = {
+type ListboxPreviewReorderItem<Value = any> = {
   value: Value;
-  itemId: Listbox.ItemId;
+  itemId: ListboxItemId;
   /**
    * Zero-based item index across the entire list, including all groups.
    * This is not an index within the item's group.
@@ -1016,13 +1162,13 @@ type ListboxReorderItem<Value = any> = {
 };
 ```
 
-### Listbox.ReorderItemDetails
+### ListboxPreview.ReorderItemDetails
 
 The ID and position of an item before reordering moves it.
 
 ```typescript
-type ListboxReorderItemDetails = {
-  itemId: Listbox.ItemId;
+type ListboxPreviewReorderItemDetails = {
+  itemId: ListboxItemId;
   /**
    * Zero-based item index across the entire list, including all groups.
    * This is not an index within the item's group.
@@ -1033,30 +1179,32 @@ type ListboxReorderItemDetails = {
 };
 ```
 
-### Listbox.ReorderMove
+### ListboxPreview.ReorderMove
 
 ```typescript
-type ListboxReorderMove<Value = any> = {
-  items: Listbox.ReorderItem<Value>[];
+type ListboxPreviewReorderMove<Value = any> = {
+  /** Items being moved, in list order. */
+  items: ListboxReorderItem<Value>[];
+  /** Insertion position before removing the moved items from their original positions. */
   destination: ListboxReorderDestination;
 };
 ```
 
-### ListboxItemDataAttributes
+### ListboxPreviewItemDataAttributes
 
 Data attributes of [Item](#item).
 
 ```typescript
-declare namespace ListboxItemDataAttributes {
+declare namespace ListboxPreviewItemDataAttributes {
   /** Present when the listbox item is selected. */
   const selected: 'data-selected';
-  /** Present when the listbox item is highlighted. */
+  /** Present when the listbox item is highlighted, by focus or by the pointer moving over it. */
   const highlighted: 'data-highlighted';
   /** Present when the listbox item is disabled. */
   const disabled: 'data-disabled';
   /**
-   * Present while the item participates in an active pointer reorder, including
-   * selected items moving with the picked-up item. Items disabled for reordering are excluded.
+   * Present while the item participates in an active pointer reorder, including the selected
+   * items that move with the item picked up. Items that can't be reordered are excluded.
    * Removed when the gesture ends or is canceled; not set by keyboard reordering.
    * Unlike `data-dragging`, this does not mean the item was physically picked up.
    */
@@ -1069,31 +1217,34 @@ declare namespace ListboxItemDataAttributes {
    */
   const settling: 'data-settling';
   /**
+   * The reordering or external drop destination: before or after.
+   * @type 'before' | 'after'
+   */
+  const dropPosition: 'data-drop-position';
+  /**
    * Present when the item is the current pointer reordering or external drop destination.
-   * Follows the resolved destination, which `getDropPosition` can redirect, rather than the row
+   * Follows the resolved destination, which `getDropPosition` can redirect, rather than the item
    * under the pointer.
    */
   const dragOver: 'data-drag-over';
-  /** The reordering or external drop destination: before or after. */
-  const dropPosition: 'data-drop-position';
 }
 ```
 
-### ListboxItemExternalDropTargetDataAttributes
+### ListboxPreviewItemExternalDropTargetDataAttributes
 
 Data attributes of [ItemExternalDropTarget](#itemexternaldroptarget).
 
 ```typescript
-declare namespace ListboxItemExternalDropTargetDataAttributes {
+declare namespace ListboxPreviewItemExternalDropTargetDataAttributes {
   /** Present when the listbox item is selected. */
   const selected: 'data-selected';
-  /** Present when the listbox item is highlighted. */
+  /** Present when the listbox item is highlighted, by focus or by the pointer moving over it. */
   const highlighted: 'data-highlighted';
   /** Present when the listbox item is disabled. */
   const disabled: 'data-disabled';
   /**
-   * Present while the item participates in an active pointer reorder, including
-   * selected items moving with the picked-up item. Items disabled for reordering are excluded.
+   * Present while the item participates in an active pointer reorder, including the selected
+   * items that move with the item picked up. Items that can't be reordered are excluded.
    * Removed when the gesture ends or is canceled; not set by keyboard reordering.
    * Unlike `data-dragging`, this does not mean the item was physically picked up.
    */
@@ -1106,22 +1257,25 @@ declare namespace ListboxItemExternalDropTargetDataAttributes {
    */
   const settling: 'data-settling';
   /**
+   * The reordering or external drop destination: before or after.
+   * @type 'before' | 'after'
+   */
+  const dropPosition: 'data-drop-position';
+  /**
    * Present when the item is the current pointer reordering or external drop destination.
-   * Follows the resolved destination, which `getDropPosition` can redirect, rather than the row
+   * Follows the resolved destination, which `getDropPosition` can redirect, rather than the item
    * under the pointer.
    */
   const dragOver: 'data-drag-over';
-  /** The reordering or external drop destination: before or after. */
-  const dropPosition: 'data-drop-position';
 }
 ```
 
-### ListboxItemExternalDropTargetOptions
+### ListboxPreviewItemExternalDropTargetOptions
 
 ```typescript
-type ListboxItemExternalDropTargetOptions<
+type ListboxPreviewItemExternalDropTargetOptions<
   TAccept extends DraggableAccept<unknown> = DraggableKind<unknown, any>,
-  TItem = unknown,
+  TItem = any,
 > = {
   /** One or more kinds of external drag sources accepted by this item. */
   accept: TAccept;
@@ -1136,19 +1290,19 @@ type ListboxItemExternalDropTargetOptions<
    * the targets enclosing it.
    */
   canDrop?: (
-    context: Listbox.ItemExternalDropTarget.DropContext<TPayload | unknown, TItem>,
+    context: ListboxItemExternalDropTargetDropContext<TPayload | unknown, TItem>,
   ) => boolean | 'reject';
   /** Overrides the default before/after placement. Returning null rejects the drop. */
   getDropPosition?: (
-    context: Listbox.ItemExternalDropTarget.PositionContext<TPayload | unknown, TItem>,
-  ) => 'before' | 'after' | Listbox.ReorderDropPosition | null;
+    context: ListboxItemExternalDropTargetPositionContext<TPayload | unknown, TItem>,
+  ) => 'before' | 'after' | ListboxReorderDropPosition | null;
   /**
    * Event handler called when the placement of an incoming drag changes.
    * Receives null when the placement clears.
    */
   onDropPositionChange?: (
-    position: Listbox.ReorderDropPosition | null,
-    eventDetails: Listbox.ItemExternalDropTarget.DropPositionChangeEventDetails,
+    position: ListboxReorderDropPosition | null,
+    eventDetails: ListboxItemExternalDropTargetDropPositionChangeEventDetails,
   ) => void;
   /**
    * Event handler called when an accepted external drag is dropped on the item.
@@ -1156,69 +1310,59 @@ type ListboxItemExternalDropTargetOptions<
    * the dropped content.
    */
   onDraggableDrop?: (
-    eventDetails: Listbox.ItemExternalDropTarget.DropEventDetails<TPayload | unknown, TItem>,
+    eventDetails: ListboxItemExternalDropTargetDropEventDetails<TPayload | unknown, TItem>,
   ) => void;
 };
 ```
 
-### ListboxListDataAttributes
+### ListboxPreviewItemIndicatorDataAttributes
+
+Data attributes of [ItemIndicator](#itemindicator).
+
+```typescript
+declare namespace ListboxPreviewItemIndicatorDataAttributes {
+  /** Present when the listbox item is selected. */
+  const selected: 'data-selected';
+  /** Present when the indicator begins animating in. */
+  const startingStyle: 'data-starting-style';
+  /** Present when the indicator is animating out. */
+  const endingStyle: 'data-ending-style';
+}
+```
+
+### ListboxPreviewListDataAttributes
 
 Data attributes of [List](#list).
 
 ```typescript
-declare namespace ListboxListDataAttributes {
+declare namespace ListboxPreviewListDataAttributes {
   /** Present when the listbox is disabled. */
   const disabled: 'data-disabled';
-  /** Indicates the orientation of the listbox. */
+  /**
+   * Indicates the orientation of the listbox.
+   * @type 'horizontal' | 'vertical'
+   */
   const orientation: 'data-orientation';
 }
 ```
 
-### ListboxReorderDestination
-
-```typescript
-type ListboxReorderDestination = {
-  /**
-   * Zero-based insertion index across the entire list, including all groups,
-   * before removing the moved items. This is not an index within the destination group.
-   */
-  index: number;
-  /** Group of the destination item, or null for ungrouped items. */
-  groupId: string | null;
-};
-```
-
-### ListboxReorderDragPayload
-
-```typescript
-type ListboxReorderDragPayload<Value = any> = {
-  /** The ID of the item the drag started on. */
-  itemId: Listbox.ItemId;
-  /** The IDs of the dragged items, in list order. */
-  itemIds: Listbox.ItemId[];
-  items: Value[];
-  /** Identifies the list that owns this drag. */
-  collectionId: {};
-};
-```
-
-### ListboxReorderHandleDataAttributes
+### ListboxPreviewReorderHandleDataAttributes
 
 Data attributes of [ReorderHandle](#reorderhandle).
 
 ```typescript
-declare namespace ListboxReorderHandleDataAttributes {
+declare namespace ListboxPreviewReorderHandleDataAttributes {
   /** Present while the item can't be picked up for reordering. */
   const disabled: 'data-disabled';
 }
 ```
 
-### ListboxReorderPreviewCssVariables
+### ListboxPreviewReorderPreviewCssVariables
 
 CSS variables of [ReorderPreview](#reorderpreview).
 
 ```typescript
-declare namespace ListboxReorderPreviewCssVariables {
+declare namespace ListboxPreviewReorderPreviewCssVariables {
   /**
    * The width of the item the drag was lifted from.
    * @type number
@@ -1232,12 +1376,12 @@ declare namespace ListboxReorderPreviewCssVariables {
 }
 ```
 
-### ListboxReorderPreviewDataAttributes
+### ListboxPreviewReorderPreviewDataAttributes
 
 Data attributes of [ReorderPreview](#reorderpreview).
 
 ```typescript
-declare namespace ListboxReorderPreviewDataAttributes {
+declare namespace ListboxPreviewReorderPreviewDataAttributes {
   /**
    * Present on the drag preview, whether it's a clone of the item or custom content.
    * A clone keeps the item's classes, so use this attribute to tell them apart in CSS.
@@ -1258,87 +1402,187 @@ declare namespace ListboxReorderPreviewDataAttributes {
 }
 ```
 
-### SelectionMode
-
-The selection mode determines how user interactions (clicks, keyboard)
-affect the selected items in the listbox.
-
-- `'single'` — Only one item can be selected at a time. Clicking replaces the selection.
-- `'multiple'` — Clicking toggles items. Shift+Click selects a range.
-- `'explicit-multiple'` — Like a file browser: clicking replaces the selection,
-  Ctrl/Cmd+Click toggles individual items, Shift+Click selects a range.
+### ListboxPrimitiveValue
 
 ```typescript
-type SelectionMode = 'single' | 'multiple' | 'explicit-multiple';
+type ListboxPrimitiveValue = string | number | bigint | boolean;
+```
+
+### ListboxReorderAnnouncementParameters
+
+```typescript
+type ListboxReorderAnnouncementParameters<Value = any> = {
+  /** Moved items with their current values and positions. */
+  items: ListboxReorderItem<Value>[];
+  /**
+   * Resulting position of the first moved item, or null if none remain or nothing moved.
+   * The index is relative to the whole list after the operation.
+   */
+  destination: ListboxReorderDestination | null;
+  reason: 'keyboard' | 'drag';
+  /**
+   * - `'moved'`, `'unchanged'`, `'canceled'`: how a completed move or a pointer reorder ended.
+   * - `'blocked'`: a keyboard move can't go in `direction`.
+   */
+  outcome: 'moved' | 'unchanged' | 'canceled' | 'blocked';
+  /** The arrow key direction of a keyboard move, or `null` for pointer reordering. */
+  direction: 'up' | 'down' | 'left' | 'right' | null;
+};
+```
+
+### ListboxReorderDestination
+
+Where reordering inserts the moved items.
+
+```typescript
+type ListboxReorderDestination = {
+  /**
+   * Zero-based insertion index across the entire list, including all groups,
+   * before removing the moved items. This is not an index within the destination group.
+   */
+  index: number;
+  /** Group of the destination item, or null for ungrouped items. */
+  groupId: string | null;
+};
+```
+
+### ListboxReorderDropPosition
+
+Where a pointer reorder or an external drop lands.
+
+```typescript
+type ListboxReorderDropPosition = {
+  /** The ID of the item the drop is placed against. */
+  itemId: ListboxItemId;
+  placement: 'before' | 'after';
+  /**
+   * Override the zero-based insertion index across the entire list, including all
+   * groups, before removing the moved items. Not relative to the destination group.
+   */
+  index?: number;
+};
+```
+
+### ListboxReorderItem
+
+An item that reordering moves, with its position before the move.
+
+```typescript
+type ListboxReorderItem<Value = any> = {
+  value: Value;
+  itemId: ListboxItemId;
+  /**
+   * Zero-based item index across the entire list, including all groups.
+   * This is not an index within the item's group.
+   */
+  index: number;
+  /** The containing group's ID, or null for an ungrouped item. */
+  groupId: string | null;
+};
+```
+
+### ListboxReorderItemDetails
+
+The ID and position of an item before reordering moves it.
+
+```typescript
+type ListboxReorderItemDetails = {
+  itemId: ListboxItemId;
+  /**
+   * Zero-based item index across the entire list, including all groups.
+   * This is not an index within the item's group.
+   */
+  index: number;
+  /** The containing group's ID, or null for an ungrouped item. */
+  groupId: string | null;
+};
+```
+
+### ListboxReorderMove
+
+```typescript
+type ListboxReorderMove<Value = any> = {
+  /** Items being moved, in list order. */
+  items: ListboxReorderItem<Value>[];
+  /** Insertion position before removing the moved items from their original positions. */
+  destination: ListboxReorderDestination;
+};
 ```
 
 ## Export Groups
 
-- `Listbox.Root`: `Listbox.Root`, `Listbox.Root.Props`, `Listbox.Root.State`, `Listbox.Root.Actions`, `Listbox.Root.ChangeEventReason`, `Listbox.Root.ChangeEventDetails`
-- `Listbox.Label`: `Listbox.Label`, `Listbox.Label.State`, `Listbox.Label.Props`
-- `Listbox.List`: `Listbox.List`, `Listbox.List.Props`, `Listbox.List.State`
-- `Listbox.Item`: `Listbox.Item`, `Listbox.Item.State`, `Listbox.Item.Props`, `Listbox.Item.DraggableProps`
-- `Listbox.ItemIndicator`: `Listbox.ItemIndicator`, `Listbox.ItemIndicator.State`, `Listbox.ItemIndicator.Props`
-- `Listbox.ItemText`: `Listbox.ItemText`, `Listbox.ItemText.State`, `Listbox.ItemText.Props`
-- `Listbox.Group`: `Listbox.Group`, `Listbox.Group.State`, `Listbox.Group.Props`
-- `Listbox.GroupLabel`: `Listbox.GroupLabel`, `Listbox.GroupLabel.State`, `Listbox.GroupLabel.Props`
-- `Listbox.LoadingTrigger`: `Listbox.LoadingTrigger`, `Listbox.LoadingTrigger.State`, `Listbox.LoadingTrigger.Props`
-- `Listbox.KeyboardReorderProvider`: `Listbox.KeyboardReorderProvider`, `Listbox.KeyboardReorderProvider.Props`
-- `Listbox.ReorderProvider`: `Listbox.ReorderProvider`, `Listbox.ReorderProvider.Props`, `Listbox.ReorderProvider.DragPayload`, `Listbox.ReorderProvider.PositionContext`, `Listbox.ReorderProvider.DropPositionChangeEventDetails`, `Listbox.ReorderProvider.DropPositionChangeEventReason`, `Listbox.ReorderProvider.ReorderEndEventDetails`, `Listbox.ReorderProvider.ReorderEndEventReason`, `Listbox.ReorderProvider.ReorderOutcome`
-- `Listbox.ReorderHandle`: `Listbox.ReorderHandle`, `Listbox.ReorderHandle.Props`, `Listbox.ReorderHandle.State`
-- `Listbox.ReorderPreview`: `Listbox.ReorderPreview`, `Listbox.ReorderPreview.Props`, `Listbox.ReorderPreview.RenderParameters`, `Listbox.ReorderPreview.State`
-- `Default`: `Listbox.ItemId`, `Listbox.ReorderItem`, `Listbox.ReorderItemDetails`, `Listbox.ReorderMove`, `Listbox.ReorderAnnouncementParameters`, `Listbox.ItemsReorderEventDetails`, `Listbox.ReorderDropPosition`, `SelectionMode`, `ListboxReorderItem`, `ListboxReorderItemDetails`, `ListboxReorderDestination`, `ListboxReorderMove`, `ListboxReorderAnnouncementParameters`, `ListboxItemsReorderEventDetails`, `ListboxItemId`, `ListboxListDataAttributes`, `ListboxItemDataAttributes`, `ListboxItemExternalDropTargetDataAttributes`, `ListboxReorderPreviewDataAttributes`, `ListboxReorderPreviewCssVariables`, `ListboxReorderHandleDataAttributes`, `ListboxRootActions`, `ListboxRootProps`, `ListboxRootState`, `ListboxRootChangeEventReason`, `ListboxRootChangeEventDetails`, `ListboxLabelState`, `ListboxLabelProps`, `ListboxListState`, `ListboxListProps`, `ListboxItemState`, `ListboxItemProps`, `ListboxItemDraggableProps`, `ListboxItemIndicatorState`, `ListboxItemIndicatorProps`, `ListboxItemTextState`, `ListboxItemTextProps`, `ListboxGroupState`, `ListboxGroupProps`, `ListboxGroupLabelState`, `ListboxGroupLabelProps`, `ListboxLoadingTriggerState`, `ListboxLoadingTriggerProps`, `ListboxKeyboardReorderProviderProps`, `ListboxReorderDragPayload`, `ListboxReorderDropPosition`, `ListboxReorderProviderPositionContext`, `ListboxReorderProviderReorderEndEventDetails`, `ListboxReorderProviderReorderOutcome`, `ListboxReorderProviderReorderEndEventReason`, `ListboxReorderProviderDropPositionChangeEventDetails`, `ListboxReorderProviderDropPositionChangeEventReason`, `ListboxReorderProviderProps`, `ListboxReorderHandleProps`, `ListboxReorderPreviewProps`, `ListboxReorderPreviewRenderParameters`, `ListboxItemExternalDropTargetPositionContext`, `ListboxItemExternalDropTargetDropContext`, `ListboxItemExternalDropTargetDropEventDetails`, `ListboxItemExternalDropTargetDropEventReason`, `ListboxItemExternalDropTargetDropPositionChangeEventDetails`, `ListboxItemExternalDropTargetDropPositionChangeEventReason`, `ListboxItemExternalDropTargetOptions`, `ListboxItemExternalDropTargetProps`, `ListboxItemExternalDropTargetState`
-- `Listbox.ItemExternalDropTarget`: `Listbox.ItemExternalDropTarget`, `Listbox.ItemExternalDropTarget.Props`, `Listbox.ItemExternalDropTarget.State`, `Listbox.ItemExternalDropTarget.PositionContext`, `Listbox.ItemExternalDropTarget.DropContext`, `Listbox.ItemExternalDropTarget.DropEventDetails`, `Listbox.ItemExternalDropTarget.DropEventReason`, `Listbox.ItemExternalDropTarget.DropPositionChangeEventDetails`, `Listbox.ItemExternalDropTarget.DropPositionChangeEventReason`
+- `ListboxPreview.Root`: `ListboxPreview.Root`, `ListboxPreview.Root.Props`, `ListboxPreview.Root.State`, `ListboxPreview.Root.ChangeEventReason`, `ListboxPreview.Root.ChangeEventDetails`, `ListboxPreview.Root.HighlightEventReason`, `ListboxPreview.Root.HighlightEventDetails`
+- `ListboxPreview.Label`: `ListboxPreview.Label`, `ListboxPreview.Label.State`, `ListboxPreview.Label.Props`
+- `ListboxPreview.List`: `ListboxPreview.List`, `ListboxPreview.List.Props`, `ListboxPreview.List.State`
+- `ListboxPreview.Item`: `ListboxPreview.Item`, `ListboxPreview.Item.State`, `ListboxPreview.Item.Props`, `ListboxPreview.Item.DraggableProps`
+- `ListboxPreview.ItemIndicator`: `ListboxPreview.ItemIndicator`, `ListboxPreview.ItemIndicator.State`, `ListboxPreview.ItemIndicator.Props`
+- `ListboxPreview.Group`: `ListboxPreview.Group`, `ListboxPreview.Group.State`, `ListboxPreview.Group.Props`
+- `ListboxPreview.GroupLabel`: `ListboxPreview.GroupLabel`, `ListboxPreview.GroupLabel.State`, `ListboxPreview.GroupLabel.Props`
+- `ListboxPreview.createItems`
+- `Default`: `ListboxPreview.ItemId`, `ListboxPreview.ReorderItem`, `ListboxPreview.ReorderItemDetails`, `ListboxPreview.ReorderDestination`, `ListboxPreview.ReorderMove`, `ListboxPreview.ReorderAnnouncementParameters`, `ListboxPreview.ItemsReorderEventDetails`, `ListboxPreview.DraggedItems`, `ListboxPreview.ReorderDropPosition`, `ListboxPreviewRootProps`, `ListboxPreviewRootState`, `ListboxPreviewRootChangeEventReason`, `ListboxPreviewRootChangeEventDetails`, `ListboxPreviewRootHighlightEventReason`, `ListboxPreviewRootHighlightEventDetails`, `ListboxPreviewLabelProps`, `ListboxPreviewLabelState`, `ListboxPreviewListProps`, `ListboxPreviewListState`, `ListboxPreviewItemProps`, `ListboxPreviewItemState`, `ListboxPreviewItemDraggableProps`, `ListboxPreviewItemIndicatorProps`, `ListboxPreviewItemIndicatorState`, `ListboxPreviewGroupProps`, `ListboxPreviewGroupState`, `ListboxPreviewGroupLabelProps`, `ListboxPreviewGroupLabelState`, `ListboxPreviewKeyboardReorderProviderProps`, `ListboxPreviewKeyboardReorderProviderState`, `ListboxPreviewReorderProviderProps`, `ListboxPreviewReorderProviderState`, `ListboxPreviewReorderProviderDragPayload`, `ListboxPreviewReorderProviderPositionContext`, `ListboxPreviewReorderProviderDropPositionChangeEventReason`, `ListboxPreviewReorderProviderDropPositionChangeEventDetails`, `ListboxPreviewReorderProviderReorderEndEventReason`, `ListboxPreviewReorderProviderReorderEndEventDetails`, `ListboxPreviewReorderProviderReorderOutcome`, `ListboxPreviewReorderHandleProps`, `ListboxPreviewReorderHandleState`, `ListboxPreviewReorderPreviewProps`, `ListboxPreviewReorderPreviewState`, `ListboxPreviewItemExternalDropTargetProps`, `ListboxPreviewItemExternalDropTargetState`, `ListboxPreviewItemExternalDropTargetOptions`, `ListboxPreviewItemExternalDropTargetPositionContext`, `ListboxPreviewItemExternalDropTargetDropContext`, `ListboxPreviewItemExternalDropTargetDropEventReason`, `ListboxPreviewItemExternalDropTargetDropEventDetails`, `ListboxPreviewItemExternalDropTargetDropPositionChangeEventReason`, `ListboxPreviewItemExternalDropTargetDropPositionChangeEventDetails`, `ListboxItemId`, `ListboxReorderItem`, `ListboxReorderItemDetails`, `ListboxReorderDestination`, `ListboxReorderMove`, `ListboxReorderAnnouncementParameters`, `ListboxReorderDropPosition`, `ListboxItemsReorderEventDetails`, `ListboxDraggedItems`, `CreateListboxGroupsOptions`, `CreateListboxItemsOptions`, `ListboxItemCollection`, `ListboxItemsBuilder`, `ListboxItemsMetadataBuilder`, `ListboxPrimitiveValue`, `ListboxPreviewListDataAttributes`, `ListboxPreviewItemDataAttributes`, `ListboxPreviewItemIndicatorDataAttributes`, `ListboxPreviewItemExternalDropTargetDataAttributes`, `ListboxPreviewReorderPreviewDataAttributes`, `ListboxPreviewReorderPreviewCssVariables`, `ListboxPreviewReorderHandleDataAttributes`
+- `ListboxPreview.KeyboardReorderProvider`: `ListboxPreview.KeyboardReorderProvider`, `ListboxPreview.KeyboardReorderProvider.State`, `ListboxPreview.KeyboardReorderProvider.Props`
+- `ListboxPreview.ReorderProvider`: `ListboxPreview.ReorderProvider`, `ListboxPreview.ReorderProvider.State`, `ListboxPreview.ReorderProvider.Props`, `ListboxPreview.ReorderProvider.DragPayload`, `ListboxPreview.ReorderProvider.PositionContext`, `ListboxPreview.ReorderProvider.DropPositionChangeEventDetails`, `ListboxPreview.ReorderProvider.DropPositionChangeEventReason`, `ListboxPreview.ReorderProvider.ReorderEndEventDetails`, `ListboxPreview.ReorderProvider.ReorderEndEventReason`, `ListboxPreview.ReorderProvider.ReorderOutcome`
+- `ListboxPreview.getDraggedItems`
+- `ListboxPreview.ReorderHandle`: `ListboxPreview.ReorderHandle`, `ListboxPreview.ReorderHandle.Props`, `ListboxPreview.ReorderHandle.State`
+- `ListboxPreview.ReorderPreview`: `ListboxPreview.ReorderPreview`, `ListboxPreview.ReorderPreview.Props`, `ListboxPreview.ReorderPreview.State`
+- `ListboxPreview.ItemExternalDropTarget`: `ListboxPreview.ItemExternalDropTarget`, `ListboxPreview.ItemExternalDropTarget.Props`, `ListboxPreview.ItemExternalDropTarget.State`, `ListboxPreview.ItemExternalDropTarget.PositionContext`, `ListboxPreview.ItemExternalDropTarget.DropContext`, `ListboxPreview.ItemExternalDropTarget.DropEventDetails`, `ListboxPreview.ItemExternalDropTarget.DropEventReason`, `ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventDetails`, `ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventReason`
 
 ## Canonical Types
 
 Maps `Canonical`: `Alias` — Use Canonical when its namespace is already imported; otherwise use Alias.
 
-- `Listbox.Root.Props`: `ListboxRootProps`
-- `Listbox.Root.State`: `ListboxRootState`
-- `Listbox.Root.Actions`: `ListboxRootActions`
-- `Listbox.Root.ChangeEventReason`: `ListboxRootChangeEventReason`
-- `Listbox.Root.ChangeEventDetails`: `ListboxRootChangeEventDetails`
-- `Listbox.Label.State`: `ListboxLabelState`
-- `Listbox.Label.Props`: `ListboxLabelProps`
-- `Listbox.List.Props`: `ListboxListProps`
-- `Listbox.List.State`: `ListboxListState`
-- `Listbox.Item.State`: `ListboxItemState`
-- `Listbox.Item.Props`: `ListboxItemProps`
-- `Listbox.Item.DraggableProps`: `ListboxItemDraggableProps`
-- `Listbox.ItemIndicator.State`: `ListboxItemIndicatorState`
-- `Listbox.ItemIndicator.Props`: `ListboxItemIndicatorProps`
-- `Listbox.ItemText.State`: `ListboxItemTextState`
-- `Listbox.ItemText.Props`: `ListboxItemTextProps`
-- `Listbox.Group.State`: `ListboxGroupState`
-- `Listbox.Group.Props`: `ListboxGroupProps`
-- `Listbox.GroupLabel.State`: `ListboxGroupLabelState`
-- `Listbox.GroupLabel.Props`: `ListboxGroupLabelProps`
-- `Listbox.LoadingTrigger.State`: `ListboxLoadingTriggerState`
-- `Listbox.LoadingTrigger.Props`: `ListboxLoadingTriggerProps`
-- `Listbox.KeyboardReorderProvider.Props`: `ListboxKeyboardReorderProviderProps`
-- `Listbox.ReorderProvider.Props`: `ListboxReorderProviderProps`
-- `Listbox.ReorderProvider.PositionContext`: `ListboxReorderProviderPositionContext`
-- `Listbox.ReorderProvider.DropPositionChangeEventDetails`: `ListboxReorderProviderDropPositionChangeEventDetails`
-- `Listbox.ReorderProvider.DropPositionChangeEventReason`: `ListboxReorderProviderDropPositionChangeEventReason`
-- `Listbox.ReorderProvider.ReorderEndEventDetails`: `ListboxReorderProviderReorderEndEventDetails`
-- `Listbox.ReorderProvider.ReorderEndEventReason`: `ListboxReorderProviderReorderEndEventReason`
-- `Listbox.ReorderProvider.ReorderOutcome`: `ListboxReorderProviderReorderOutcome`
-- `Listbox.ReorderHandle.Props`: `ListboxReorderHandleProps`
-- `Listbox.ReorderPreview.Props`: `ListboxReorderPreviewProps`
-- `Listbox.ReorderPreview.RenderParameters`: `ListboxReorderPreviewRenderParameters`
-- `Listbox.ItemId`: `ListboxItemId`
-- `Listbox.ReorderItem`: `ListboxReorderItem`
-- `Listbox.ReorderItemDetails`: `ListboxReorderItemDetails`
-- `Listbox.ReorderMove`: `ListboxReorderMove`
-- `Listbox.ReorderAnnouncementParameters`: `ListboxReorderAnnouncementParameters`
-- `Listbox.ItemsReorderEventDetails`: `ListboxItemsReorderEventDetails`
-- `Listbox.ReorderDropPosition`: `ListboxReorderDropPosition`
-- `Listbox.ItemExternalDropTarget.Props`: `ListboxItemExternalDropTargetProps`
-- `Listbox.ItemExternalDropTarget.State`: `ListboxItemExternalDropTargetState`
-- `Listbox.ItemExternalDropTarget.PositionContext`: `ListboxItemExternalDropTargetPositionContext`
-- `Listbox.ItemExternalDropTarget.DropContext`: `ListboxItemExternalDropTargetDropContext`
-- `Listbox.ItemExternalDropTarget.DropEventDetails`: `ListboxItemExternalDropTargetDropEventDetails`
-- `Listbox.ItemExternalDropTarget.DropEventReason`: `ListboxItemExternalDropTargetDropEventReason`
-- `Listbox.ItemExternalDropTarget.DropPositionChangeEventDetails`: `ListboxItemExternalDropTargetDropPositionChangeEventDetails`
-- `Listbox.ItemExternalDropTarget.DropPositionChangeEventReason`: `ListboxItemExternalDropTargetDropPositionChangeEventReason`
+- `ListboxPreview.Root.Props`: `ListboxPreviewRootProps`
+- `ListboxPreview.Root.State`: `ListboxPreviewRootState`
+- `ListboxPreview.Root.ChangeEventReason`: `ListboxPreviewRootChangeEventReason`
+- `ListboxPreview.Root.ChangeEventDetails`: `ListboxPreviewRootChangeEventDetails`
+- `ListboxPreview.Root.HighlightEventReason`: `ListboxPreviewRootHighlightEventReason`
+- `ListboxPreview.Root.HighlightEventDetails`: `ListboxPreviewRootHighlightEventDetails`
+- `ListboxPreview.Label.State`: `ListboxPreviewLabelState`
+- `ListboxPreview.Label.Props`: `ListboxPreviewLabelProps`
+- `ListboxPreview.List.Props`: `ListboxPreviewListProps`
+- `ListboxPreview.List.State`: `ListboxPreviewListState`
+- `ListboxPreview.Item.State`: `ListboxPreviewItemState`
+- `ListboxPreview.Item.Props`: `ListboxPreviewItemProps`
+- `ListboxPreview.Item.DraggableProps`: `ListboxPreviewItemDraggableProps`
+- `ListboxPreview.ItemIndicator.State`: `ListboxPreviewItemIndicatorState`
+- `ListboxPreview.ItemIndicator.Props`: `ListboxPreviewItemIndicatorProps`
+- `ListboxPreview.Group.State`: `ListboxPreviewGroupState`
+- `ListboxPreview.Group.Props`: `ListboxPreviewGroupProps`
+- `ListboxPreview.GroupLabel.State`: `ListboxPreviewGroupLabelState`
+- `ListboxPreview.GroupLabel.Props`: `ListboxPreviewGroupLabelProps`
+- `ListboxPreview.KeyboardReorderProvider.State`: `ListboxPreviewKeyboardReorderProviderState`
+- `ListboxPreview.KeyboardReorderProvider.Props`: `ListboxPreviewKeyboardReorderProviderProps`
+- `ListboxPreview.ReorderProvider.State`: `ListboxPreviewReorderProviderState`
+- `ListboxPreview.ReorderProvider.Props`: `ListboxPreviewReorderProviderProps`
+- `ListboxPreview.ReorderProvider.DragPayload`: `ListboxPreviewReorderProviderDragPayload`
+- `ListboxPreview.ReorderProvider.PositionContext`: `ListboxPreviewReorderProviderPositionContext`
+- `ListboxPreview.ReorderProvider.DropPositionChangeEventDetails`: `ListboxPreviewReorderProviderDropPositionChangeEventDetails`
+- `ListboxPreview.ReorderProvider.DropPositionChangeEventReason`: `ListboxPreviewReorderProviderDropPositionChangeEventReason`
+- `ListboxPreview.ReorderProvider.ReorderEndEventDetails`: `ListboxPreviewReorderProviderReorderEndEventDetails`
+- `ListboxPreview.ReorderProvider.ReorderEndEventReason`: `ListboxPreviewReorderProviderReorderEndEventReason`
+- `ListboxPreview.ReorderProvider.ReorderOutcome`: `ListboxPreviewReorderProviderReorderOutcome`
+- `ListboxPreview.ReorderHandle.Props`: `ListboxPreviewReorderHandleProps`
+- `ListboxPreview.ReorderHandle.State`: `ListboxPreviewReorderHandleState`
+- `ListboxPreview.ReorderPreview.Props`: `ListboxPreviewReorderPreviewProps`
+- `ListboxPreview.ReorderPreview.State`: `ListboxPreviewReorderPreviewState`
+- `ListboxPreview.ItemExternalDropTarget.Props`: `ListboxPreviewItemExternalDropTargetProps`
+- `ListboxPreview.ItemExternalDropTarget.State`: `ListboxPreviewItemExternalDropTargetState`
+- `ListboxPreview.ItemExternalDropTarget.PositionContext`: `ListboxPreviewItemExternalDropTargetPositionContext`
+- `ListboxPreview.ItemExternalDropTarget.DropContext`: `ListboxPreviewItemExternalDropTargetDropContext`
+- `ListboxPreview.ItemExternalDropTarget.DropEventDetails`: `ListboxPreviewItemExternalDropTargetDropEventDetails`
+- `ListboxPreview.ItemExternalDropTarget.DropEventReason`: `ListboxPreviewItemExternalDropTargetDropEventReason`
+- `ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventDetails`: `ListboxPreviewItemExternalDropTargetDropPositionChangeEventDetails`
+- `ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventReason`: `ListboxPreviewItemExternalDropTargetDropPositionChangeEventReason`
+
+## External Type Links
+
+Maps `Type`: `URL` — the docs of a built-in type the page references.
+
+- `Element`: <https://developer.mozilla.org/docs/Web/API/Element>
+- `Event`: <https://developer.mozilla.org/docs/Web/API/Event>
+- `FocusEvent`: <https://developer.mozilla.org/docs/Web/API/FocusEvent>
+- `HTMLElement`: <https://developer.mozilla.org/docs/Web/API/HTMLElement>
+- `KeyboardEvent`: <https://developer.mozilla.org/docs/Web/API/KeyboardEvent>
+- `MouseEvent`: <https://developer.mozilla.org/docs/Web/API/MouseEvent>
+- `PointerEvent`: <https://developer.mozilla.org/docs/Web/API/PointerEvent>
+- `ShadowRoot`: <https://developer.mozilla.org/docs/Web/API/ShadowRoot>

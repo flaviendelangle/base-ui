@@ -12,13 +12,12 @@ import type {
 } from '../../../draggable/DraggableProvider';
 import type { DraggableRootRecord } from '../../../draggable/root/DraggableRoot';
 import type { DragPreview } from '../synthetic/syntheticPreview';
-import type { DropTargetGetter } from '../dropTarget';
 import type { DragCleanupFn } from '../types';
 import { getSharedSlot } from '../sharedState';
 
 /**
- * - `starting`: from pickup until the first publish. Monitors engage, the initial
- *   stack resolves and `onGenerateDragPreview` runs. No target has an event yet.
+ * - `starting`: from pickup until the first publish. Monitors engage and the initial
+ *   stack resolves. No target has an event yet.
  * - `live`: from the first publish until the end sequence begins.
  * - `ending`: a drop, a cancel or error recovery is delivering the terminal events.
  */
@@ -60,12 +59,12 @@ export interface DragSession {
    */
   onEnd(listener: () => void): DragCleanupFn;
   /**
-   * Called while `element` unregisters and `getParameters` is still readable. A
-   * target still owed `onDraggableLeave` gets it, through `getParameters` once the
+   * Called after `element`'s active registration is removed. A target still owed
+   * `onDraggableLeave` gets it, through the registration that got its enter if the
    * registry no longer holds the element. Any other unregister joins the coalesced
    * refresh.
    */
-  releaseTarget(element: Element, getParameters: DropTargetGetter): void;
+  releaseTarget(element: Element): void;
   /**
    * Coalesces a parameter or registration change into one stack resolution in a
    * microtask. With an `element`, it runs only when that element is on the walk

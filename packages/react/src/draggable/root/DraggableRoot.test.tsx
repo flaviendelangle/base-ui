@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { act, fireEvent, screen, render as rawRender } from '@testing-library/react';
-import { describeConformance, dragRegistrationConformanceTests, firePointer } from '#test-utils';
+import { act, screen, render as rawRender } from '@testing-library/react';
+import { dragRegistrationConformanceTests, firePointer } from '#test-utils';
 import { Draggable } from '@base-ui/react/draggable';
 import { createDndRenderer, testDragKind } from '../../../test/dndEngine';
 import {
@@ -13,15 +13,15 @@ import {
   mockElementFromPoint,
   registerCleanup,
   setupDragEngineTests,
-  splitEnd,
   fireDrag,
 } from '../../../test/dnd';
 import { dragSessionStore } from '../../utils/drag-and-drop/dragSessionStore';
 import { getRegistration } from '../../utils/drag-and-drop/draggableRegistry';
-import { DraggableProvider } from '../DraggableProvider';
 import { CSPProvider } from '../../csp-provider';
 
 setupDragEngineTests();
+
+const POSITIONER = '[data-base-ui-drag-preview]';
 
 function rtlRender(ui: React.ReactElement) {
   return rawRender(ui, { wrapper: Draggable.Provider });
@@ -31,7 +31,7 @@ function rtlRender(ui: React.ReactElement) {
 const cardKind = Draggable.createKind<{ id: string }>('card');
 
 /** The engine sets `data-dragging`, so tests read `state.dragging` through `className`. */
-function draggingClass(state: Draggable.Root.State) {
+function draggingClass(state: Draggable.Trigger.State) {
   return state.dragging ? 'dragging' : 'idle';
 }
 
@@ -43,18 +43,15 @@ function TestDraggable<TPayload = undefined>(props: {
   // `Draggable.Root` requires `payload` once `TPayload` is declared, but most
   // fixtures pass none, so widen the props type.
   const Root = Draggable.Root as React.ComponentType<any>;
-  return <Root kind={testDragKind} {...options} data-testid={testId} className={draggingClass} />;
+  return (
+    <Root kind={testDragKind} {...options}>
+      <Draggable.Trigger data-testid={testId} className={draggingClass} />
+    </Root>
+  );
 }
 
 describe('Draggable.Root', () => {
   const { renderDnd } = createDndRenderer();
-
-  describeConformance(<Draggable.Root kind={testDragKind} />, () => ({
-    refInstanceof: window.HTMLDivElement,
-    render(node) {
-      return renderDnd(node);
-    },
-  }));
 
   dragRegistrationConformanceTests({
     render: renderDnd,
@@ -63,8 +60,9 @@ describe('Draggable.Root', () => {
         key={key}
         kind={testDragKind}
         onMoveStart={(eventDetails) => onEvent?.(eventDetails.source.element)}
-        {...props}
-      />
+      >
+        <Draggable.Trigger {...props} />
+      </Draggable.Root>
     ),
     // The gesture styles are ref-counted, so they stay while any registration holds the node.
     isRegistered: (element) => element.style.touchAction === 'manipulation',
@@ -79,7 +77,9 @@ describe('Draggable.Root', () => {
     try {
       await renderDnd(
         <Draggable.CollisionProvider kind={cardKind}>
-          <Draggable.Root />
+          <Draggable.Root>
+            <Draggable.Trigger />
+          </Draggable.Root>
         </Draggable.CollisionProvider>,
       );
       expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('has no explicit kind'));
@@ -98,30 +98,6 @@ describe('Draggable.Root', () => {
     unmount();
     expect(el.style.touchAction).toBe('');
     expect(el.style.userSelect).toBe('');
-  });
-
-  it('exposes state.dragging reflecting the active drag session', async () => {
-    const { engine } = await renderDnd(<TestDraggable />);
-    const source = screen.getByTestId('drag');
-    expect(source).toHaveClass('idle');
-
-    // Pin element bounds so the engine can resolve a pointer location.
-    source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-    const target = createElement();
-    engine.registerTarget(target, {});
-
-    fireDrag.dragStart(source);
-    await flushRaf();
-
-    expect(source).toHaveClass('dragging');
-
-    fireDrag.dragEnter(target);
-    await dragOver(target);
-
-    fireDrag.drop(target);
-    await flushRaf();
-
-    expect(source).toHaveClass('idle');
   });
 
   it('blocks the drag when onBeforeMoveStart cancels', async () => {
@@ -149,7 +125,9 @@ describe('Draggable.Root', () => {
         onBeforeMoveStart={onBeforeMoveStart}
         onMoveStart={onMoveStart}
       >
-        <Draggable.Handle data-testid="handle" />
+        <Draggable.Trigger>
+          <Draggable.Handle data-testid="handle" />
+        </Draggable.Trigger>
       </Draggable.Root>,
     );
     const handle = screen.getByTestId('handle');
@@ -197,26 +175,6 @@ describe('Draggable.Root', () => {
     expect(screen.getByTestId('enabled')).not.toHaveAttribute('data-disabled');
   });
 
-  it('updates the payload from onMoveStart', async () => {
-    const tokenKind = Draggable.createKind<{ token: string }>('token');
-    const onMove = vi.fn();
-    await renderDnd(
-      <TestDraggable<{ token: string }>
-        options={{
-          kind: tokenKind,
-          payload: { token: 'initial' },
-          onMoveStart: ({ source }) => source.updatePayload({ token: 'abc' }),
-          onMove,
-        }}
-      />,
-    );
-    const source = screen.getByTestId('drag');
-    fireDrag.dragStart(source);
-    await flushRaf();
-    await dragOver(source, { clientX: 40, clientY: 40 });
-    expect(onMove.mock.lastCall?.[0].source.payload).toEqual({ token: 'abc' });
-  });
-
   it('forwards a static payload value, keeping it off the DOM element', async () => {
     const tokenKind = Draggable.createKind<{ token: string }>('static-token');
     const onMoveStart = vi.fn();
@@ -251,12 +209,13 @@ describe('Draggable.Root', () => {
     function Swappable({ swapped }: { swapped: boolean }) {
       // The key swaps the DOM node while the registration lives on.
       return (
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid={swapped ? 'b' : 'a'}
-          className={draggingClass}
-          render={(props) => <div key={swapped ? 'b' : 'a'} {...props} />}
-        />
+        <Draggable.Root kind={testDragKind}>
+          <Draggable.Trigger
+            data-testid={swapped ? 'b' : 'a'}
+            className={draggingClass}
+            render={(props) => <div key={swapped ? 'b' : 'a'} {...props} />}
+          />
+        </Draggable.Root>
       );
     }
 
@@ -287,12 +246,12 @@ describe('Draggable.Root', () => {
     };
     function Swappable({ swapped }: { swapped: boolean }) {
       return (
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid={swapped ? 'b' : 'a'}
-          modifiers={probe}
-          render={(props) => <div key={swapped ? 'b' : 'a'} {...props} />}
-        />
+        <Draggable.Root kind={testDragKind} modifiers={probe}>
+          <Draggable.Trigger
+            data-testid={swapped ? 'b' : 'a'}
+            render={(props) => <div key={swapped ? 'b' : 'a'} {...props} />}
+          />
+        </Draggable.Root>
       );
     }
 
@@ -319,7 +278,11 @@ describe('Draggable.Root', () => {
   });
 
   it('keeps the drag through a disabled flip mid-drag and updates the gesture styles at once', async () => {
-    const { rerender } = await renderDnd(<Draggable.Root kind={testDragKind} data-testid="drag" />);
+    const { rerender } = await renderDnd(
+      <Draggable.Root kind={testDragKind}>
+        <Draggable.Trigger data-testid="drag" />
+      </Draggable.Root>,
+    );
     const el = screen.getByTestId('drag');
     el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
 
@@ -327,7 +290,11 @@ describe('Draggable.Root', () => {
     await flushRaf();
     expect(dragSessionStore.getSnapshot()?.source.element).toBe(el);
 
-    await rerender(<Draggable.Root kind={testDragKind} data-testid="drag" disabled />);
+    await rerender(
+      <Draggable.Root kind={testDragKind} disabled>
+        <Draggable.Trigger data-testid="drag" />
+      </Draggable.Root>,
+    );
 
     expect(dragSessionStore.getSnapshot()?.source.element).toBe(el);
     expect(el).toHaveAttribute('data-dragging');
@@ -346,19 +313,18 @@ describe('Draggable.Root', () => {
     // `useMergedRefs` rebuilds its callback when a ref's identity changes, so an
     // inline `ref` re-attaches the node every render, re-running the registration.
     const onMoveEnd = vi.fn();
-    const onDrop = vi.fn();
     function Inline({ tick }: { tick: number }) {
       return (
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid="drag"
-          data-tick={tick}
-          className={draggingClass}
-          onMoveEnd={splitEnd(onDrop, onMoveEnd)}
-          ref={(node) => {
-            void node;
-          }}
-        />
+        <Draggable.Root kind={testDragKind} onMoveEnd={onMoveEnd}>
+          <Draggable.Trigger
+            data-testid="drag"
+            data-tick={tick}
+            className={draggingClass}
+            ref={(node) => {
+              void node;
+            }}
+          />
+        </Draggable.Root>
       );
     }
 
@@ -388,7 +354,8 @@ describe('Draggable.Root', () => {
     await flushRaf();
 
     expect(onMoveEnd).toHaveBeenCalledTimes(1);
-    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onMoveEnd.mock.calls[0][0].reason).toBe('drop');
+    expect(onMoveEnd.mock.calls[0][0].target?.element).toBe(target);
     expect(source).toHaveClass('idle');
   });
 
@@ -399,8 +366,8 @@ describe('Draggable.Root', () => {
     // would outlive the test in a real browser.
     function Source({ mounted }: { mounted: boolean }) {
       return mounted ? (
-        <Draggable.Root kind={testDragKind} data-testid="drag">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={testDragKind}>
+          <Draggable.Trigger data-testid="drag"></Draggable.Trigger>
         </Draggable.Root>
       ) : null;
     }
@@ -468,16 +435,18 @@ describe('Draggable.Root', () => {
   });
 
   it('resolves className and style callbacks from the disabled and dragging state', async () => {
-    const className = (state: Draggable.Root.State) =>
+    const className = (state: Draggable.Trigger.State) =>
       [state.disabled ? 'is-disabled' : 'is-enabled', state.dragging ? 'is-dragging' : 'is-idle']
         .filter(Boolean)
         .join(' ');
-    const style = (state: Draggable.Root.State) => ({
+    const style = (state: Draggable.Trigger.State) => ({
       opacity: state.dragging ? '0.5' : '1',
       cursor: state.disabled ? 'not-allowed' : 'grab',
     });
     const { rerender } = await renderDnd(
-      <Draggable.Root kind={testDragKind} data-testid="drag" className={className} style={style} />,
+      <Draggable.Root kind={testDragKind}>
+        <Draggable.Trigger data-testid="drag" className={className} style={style} />
+      </Draggable.Root>,
     );
     const source = screen.getByTestId('drag');
     source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
@@ -498,13 +467,9 @@ describe('Draggable.Root', () => {
     expect(source.style.opacity).toBe('1');
 
     await rerender(
-      <Draggable.Root
-        kind={testDragKind}
-        data-testid="drag"
-        className={className}
-        style={style}
-        disabled
-      />,
+      <Draggable.Root kind={testDragKind} disabled>
+        <Draggable.Trigger data-testid="drag" className={className} style={style} />
+      </Draggable.Root>,
     );
 
     expect(source).toHaveClass('is-disabled', 'is-idle');
@@ -517,10 +482,11 @@ describe('Draggable.Root', () => {
       await renderDnd(
         <Draggable.Root
           kind={testDragKind}
-          data-testid="drag"
           activation={{ mouse: { type: 'distance', distance: 40 } }}
           onMoveStart={onMoveStart}
-        />,
+        >
+          <Draggable.Trigger data-testid="drag" />
+        </Draggable.Root>,
       );
       const el = screen.getByTestId('drag');
       el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
@@ -536,10 +502,11 @@ describe('Draggable.Root', () => {
       await renderDnd(
         <Draggable.Root
           kind={testDragKind}
-          data-testid="drag"
           activation={{ type: 'immediate' }}
           onMoveStart={onMoveStart}
-        />,
+        >
+          <Draggable.Trigger data-testid="drag" />
+        </Draggable.Root>,
       );
       const el = screen.getByTestId('drag');
       el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
@@ -565,7 +532,6 @@ describe('Draggable.Root', () => {
       await renderDnd(
         <Draggable.Root
           kind={testDragKind}
-          data-testid="drag"
           modifiers={Draggable.restrictToVerticalAxis}
           onMove={({ location }) => {
             moves.push({
@@ -573,7 +539,9 @@ describe('Draggable.Root', () => {
               y: location.current.input.clientY,
             });
           }}
-        />,
+        >
+          <Draggable.Trigger data-testid="drag" />
+        </Draggable.Root>,
       );
       const el = screen.getByTestId('drag');
       el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
@@ -622,7 +590,11 @@ describe('Draggable.Root', () => {
     });
 
     it('forwards dragCursor to the pointer sensor cursor lock', async () => {
-      await renderDnd(<Draggable.Root kind={testDragKind} data-testid="drag" dragCursor="copy" />);
+      await renderDnd(
+        <Draggable.Root kind={testDragKind} dragCursor="copy">
+          <Draggable.Trigger data-testid="drag" />
+        </Draggable.Root>,
+      );
       const el = screen.getByTestId('drag');
       el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
 
@@ -653,9 +625,14 @@ describe('Draggable.Root', () => {
         );
       }
 
-      await renderDnd(<Draggable.Root kind={testDragKind} data-testid="drag" />, {
-        wrapper: DynamicCSPProvider,
-      });
+      await renderDnd(
+        <Draggable.Root kind={testDragKind}>
+          <Draggable.Trigger data-testid="drag" />
+        </Draggable.Root>,
+        {
+          wrapper: DynamicCSPProvider,
+        },
+      );
       const el = screen.getByTestId('drag');
       el.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
 
@@ -686,23 +663,24 @@ describe('Draggable.Root', () => {
 
     it('preserves inline gesture styles changed while disabling', async () => {
       const { rerender } = await renderDnd(
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid="drag"
-          style={{ touchAction: 'pan-y', userSelect: 'text' }}
-        />,
+        <Draggable.Root kind={testDragKind}>
+          <Draggable.Trigger
+            data-testid="drag"
+            style={{ touchAction: 'pan-y', userSelect: 'text' }}
+          />
+        </Draggable.Root>,
       );
       const el = screen.getByTestId('drag');
       expect(el.style.touchAction).toBe('manipulation');
       expect(el.style.userSelect).toBe('none');
 
       await rerender(
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid="drag"
-          disabled
-          style={{ touchAction: 'none', userSelect: 'auto' }}
-        />,
+        <Draggable.Root kind={testDragKind} disabled>
+          <Draggable.Trigger
+            data-testid="drag"
+            style={{ touchAction: 'none', userSelect: 'auto' }}
+          />
+        </Draggable.Root>,
       );
 
       expect(el.style.touchAction).toBe('none');
@@ -710,119 +688,23 @@ describe('Draggable.Root', () => {
     });
   });
 
-  describe('default clone preview', () => {
-    function PlainDraggable() {
-      return (
-        <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-          Card
-        </Draggable.Root>
-      );
-    }
-
-    it('clones the source in place, so the app CSS still applies to the preview', () => {
-      rtlRender(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      expect(document.querySelector('[data-drag-preview]')).toBeNull();
-
-      fireDrag.dragStart(source);
-
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      expect(clone).not.toBeNull();
-      expect(clone).toHaveClass('Card');
-      expect(clone.parentElement).toBe(source.parentElement);
-    });
-
-    it('marks the source with data-dragging, and never the clone', async () => {
-      await renderDnd(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // `[data-dragging] { opacity: .4 }` must dim only the source, not the preview.
-      expect(source).toHaveAttribute('data-dragging');
-      expect(document.querySelector('[data-drag-preview]')).not.toHaveAttribute('data-dragging');
-    });
-
-    it('reports settling in its state while the preview settles after the drop', async () => {
-      // `[data-dragging]` stays on the source until the preview has settled. A
-      // component that renders it from React needs `dragging || settling`.
-      const states: Draggable.Root.State[] = [];
-      await renderDnd(
-        <Draggable.Root
-          kind={testDragKind}
-          data-testid="drag"
-          className={(state) => {
-            states.push(state);
-            return undefined;
-          }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source);
-      expect(states.at(-1)).toMatchObject({ dragging: true, settling: false });
-
-      act(() => fireDrag.drop(source));
-      expect(source).toHaveAttribute('data-settling');
-      expect(states.at(-1)).toMatchObject({ dragging: false, settling: true });
-
-      await flushRaf();
-      expect(source).not.toHaveAttribute('data-settling');
-      expect(states.at(-1)).toMatchObject({ dragging: false, settling: false });
-    });
-
-    it('anchors the clone at the grab point and moves it with the pointer', async () => {
-      await renderDnd(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source, { clientX: 30, clientY: 40 });
-      await dragOver(source, { clientX: 100, clientY: 120 });
-
-      // The default `'source'` offset keeps the press point. `lift`'s activation move
-      // must not leak into it.
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      expect(clone.style.translate).toBe('70px 80px');
-    });
-
-    it('tears the clone down and unmarks the source when the drag ends', async () => {
-      await renderDnd(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-      expect(document.querySelector('[data-drag-preview]')).not.toBeNull();
-
-      cancel();
-      await flushRaf();
-
-      expect(document.querySelector('[data-drag-preview]')).toBeNull();
-      expect(source).not.toHaveAttribute('data-dragging');
-    });
-
-    it('retargets the settling clone to a root remounted with the same previewKey', async () => {
+  describe('prop: previewKey', () => {
+    it('settles the preview on a root remounted with the same previewKey', async () => {
       // A cross-container move remounts the card as a new React subtree with a new
-      // payload object. `previewKey` connects the settling clone to the new node.
+      // payload object. `previewKey` connects the settling preview to the new node.
       vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false);
       registerCleanup(() => vi.unstubAllGlobals());
       function Card({ mountKey, payload }: { mountKey: string; payload: { id: string } }) {
         return (
-          <Draggable.Root
-            key={mountKey}
-            kind={cardKind}
-            payload={payload}
-            previewKey="card-a"
-            data-testid="drag"
-          >
-            Card
+          <Draggable.Root key={mountKey} kind={cardKind} payload={payload} previewKey="card-a">
+            <Draggable.Trigger data-testid="drag">Card</Draggable.Trigger>
+            <Draggable.Positioner>
+              <Draggable.Preview />
+            </Draggable.Positioner>
           </Draggable.Root>
         );
       }
-      // The clone copies the test id, so query the live source explicitly.
+      // The preview copies the test id, so query the live source explicitly.
       const getSource = () =>
         document.querySelector<HTMLElement>('[data-testid="drag"]:not([data-drag-preview])')!;
       const { engine, rerender } = await renderDnd(<Card mountKey="a" payload={{ id: 'a' }} />);
@@ -836,19 +718,25 @@ describe('Draggable.Root', () => {
       fireDrag.dragEnter(target);
       await dragOver(target);
 
-      // An authored drop transition keeps the clone settling past the drop.
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
+      // An authored drop transition keeps the preview settling past the drop, on
+      // whichever positioner shows it.
       let finishAnimation!: () => void;
       const finished = new Promise<void>((resolve) => {
         finishAnimation = resolve;
       });
-      // Settle the clone even if an assertion fails, so it can't outlive this test.
+      // Settle the preview even if an assertion fails, so it can't outlive this test.
       registerCleanup(() => finishAnimation());
-      clone.getAnimations = () =>
-        [{ effect: { getTiming: () => ({ iterations: 1 }) }, finished }] as unknown as Animation[];
+      const animation = { effect: { getTiming: () => ({ iterations: 1 }) }, finished };
+      const getAnimations = HTMLElement.prototype.getAnimations;
+      HTMLElement.prototype.getAnimations = function mockGetAnimations(this: HTMLElement) {
+        return (this.matches(POSITIONER) ? [animation] : []) as unknown as Animation[];
+      };
+      registerCleanup(() => {
+        HTMLElement.prototype.getAnimations = getAnimations;
+      });
 
       fireDrag.drop(target);
-      expect(clone.isConnected).toBe(true);
+      expect(document.querySelector(POSITIONER)).not.toBeNull();
       expect(first).toHaveAttribute('data-dragging');
 
       await rerender(<Card mountKey="b" payload={{ id: 'a' }} />);
@@ -857,845 +745,21 @@ describe('Draggable.Root', () => {
       expect(second).toHaveAttribute('data-dragging');
       expect(second).toHaveAttribute('data-settling');
       expect(first).not.toHaveAttribute('data-dragging');
-      expect(clone.isConnected).toBe(true);
+      // The remounted root renders the preview again, which settles onto it.
+      expect(document.querySelectorAll(POSITIONER)).toHaveLength(1);
+      const positioner = document.querySelector(POSITIONER) as HTMLElement;
 
       await flushRaf();
-      expect(clone).toHaveAttribute('data-ending-style');
-      expect(clone.isConnected).toBe(true);
-      finishAnimation();
-      await finished;
+      expect(positioner).toHaveAttribute('data-ending-style');
+      expect(positioner.isConnected).toBe(true);
+      await act(async () => {
+        finishAnimation();
+        await finished;
+      });
       await flushRaf();
-      expect(clone.isConnected).toBe(false);
+      expect(positioner.isConnected).toBe(false);
       expect(second).not.toHaveAttribute('data-dragging');
       expect(second).not.toHaveAttribute('data-settling');
-    });
-
-    it('clears the clone and data-dragging after a real drop', async () => {
-      const { engine } = await renderDnd(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      const target = createElement();
-      engine.registerTarget(target, {});
-
-      fireDrag.dragStart(source);
-      await flushRaf();
-      expect(document.querySelector('[data-drag-preview]')).not.toBeNull();
-
-      fireDrag.dragEnter(target);
-      await dragOver(target);
-      fireDrag.drop(target);
-
-      // A clone gets one ending frame for an authored transition. With none, it is
-      // gone after that frame.
-      expect(document.querySelector('[data-drag-preview]')).not.toBeNull();
-      await flushRaf();
-      expect(document.querySelector('[data-drag-preview]')).toBeNull();
-      expect(source).not.toHaveAttribute('data-dragging');
-    });
-
-    it.each([
-      ['a drop on a target', true],
-      ['a release outside every target', false],
-    ])('tells the ending preview whether it ends after %s', async (_name, onTarget) => {
-      vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false);
-      registerCleanup(() => vi.unstubAllGlobals());
-      const { engine } = await renderDnd(<PlainDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      const target = createElement();
-      if (onTarget) {
-        engine.registerTarget(target, {});
-      }
-
-      fireDrag.dragStart(source);
-      await flushRaf();
-      fireDrag.dragEnter(target);
-      await dragOver(target);
-      // An authored ending transition keeps the clone mounted to inspect it.
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      let finishAnimation!: () => void;
-      const finished = new Promise<void>((resolve) => {
-        finishAnimation = resolve;
-      });
-      registerCleanup(() => finishAnimation());
-      clone.getAnimations = () =>
-        [{ effect: { getTiming: () => ({ iterations: 1 }) }, finished }] as unknown as Animation[];
-      fireDrag.drop(target);
-      await flushRaf();
-
-      expect(clone).toHaveAttribute('data-ending-style');
-      expect(clone.hasAttribute('data-dropped')).toBe(onTarget);
-      finishAnimation();
-      await finished;
-      await flushRaf();
-    });
-
-    it('does not mark the ending preview dropped when the release enters a target that cancels', async () => {
-      vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', false);
-      registerCleanup(() => vi.unstubAllGlobals());
-      const onMoveEnd = vi.fn();
-      const { engine } = await renderDnd(
-        <Draggable.Root kind={testDragKind} data-testid="drag" onMoveEnd={onMoveEnd}>
-          Card
-        </Draggable.Root>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      const target = createElement();
-      engine.registerTarget(target, { onDraggableEnter: () => engine.cancelDrag() });
-
-      fireDrag.dragStart(source);
-      await flushRaf();
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      let finishAnimation!: () => void;
-      const finished = new Promise<void>((resolve) => {
-        finishAnimation = resolve;
-      });
-      registerCleanup(() => finishAnimation());
-      clone.getAnimations = () =>
-        [{ effect: { getTiming: () => ({ iterations: 1 }) }, finished }] as unknown as Animation[];
-      // No frame runs between the move and the release, so the target is first
-      // entered by the release itself.
-      fireDrag.dragEnter(target);
-      fireDrag.dragOver(target);
-      fireDrag.drop(target);
-      await flushRaf();
-
-      expect(onMoveEnd.mock.calls[0][0].canceled).toBe(true);
-      expect(clone).toHaveAttribute('data-ending-style');
-      expect(clone).not.toHaveAttribute('data-dropped');
-      finishAnimation();
-      await finished;
-      await flushRaf();
-    });
-  });
-
-  describe('Draggable.Preview clone', () => {
-    function ClonedPreviewDraggable(props: { previewProps?: Draggable.Preview.Props }) {
-      return (
-        <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-          Card
-          <Draggable.Preview {...props.previewProps} />
-        </Draggable.Root>
-      );
-    }
-
-    it('still clones the source, and applies the offset to the clone', async () => {
-      await renderDnd(<ClonedPreviewDraggable previewProps={{ offset: 'pointer' }} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source, { clientX: 30, clientY: 40 });
-      await dragOver(source, { clientX: 100, clientY: 120 });
-
-      // Configuring the preview must not turn it into a host; the clone keeps the
-      // source's class.
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      expect(clone).toHaveClass('Card');
-      // `'pointer'` anchors it to the pointer instead of the grab point `'source'` keeps.
-      expect(clone.style.translate).toBe('100px 120px');
-    });
-
-    it('resolves an offset callback against the clone, immediately', async () => {
-      // A clone publishes nothing to the overlay store, so nothing re-anchors it
-      // later. Unlike a host's, the callback has to resolve at drag start.
-      const offsetSpy = vi.fn((_params: { container: HTMLElement }) => ({ x: 10, y: 20 }));
-      await renderDnd(<ClonedPreviewDraggable previewProps={{ offset: offsetSpy }} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source, { clientX: 30, clientY: 40 });
-      await dragOver(source, { clientX: 80, clientY: 90 });
-
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      expect(offsetSpy).toHaveBeenCalledTimes(1);
-      // Measured against the clone itself, since there is no host.
-      expect(offsetSpy.mock.calls[0][0].container).toBe(clone);
-      // Pointer (80, 90) minus the returned offset (10, 20).
-      expect(clone.style.translate).toBe('70px 70px');
-    });
-
-    it('shows no preview at all when disabled', async () => {
-      await renderDnd(<ClonedPreviewDraggable previewProps={{ disabled: true }} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(document.querySelector('[data-drag-preview]')).toBeNull();
-      // The source is still marked, so it can be styled while it is being dragged.
-      expect(source).toHaveAttribute('data-dragging');
-    });
-
-    it('clamps the clone to a modifiers element when the pointer leaves it', async () => {
-      function BoundedDraggable() {
-        const boundsRef = React.useRef<HTMLDivElement>(null);
-        return (
-          <React.Fragment>
-            <div ref={boundsRef} data-testid="bounds" />
-            <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-              {/* Pin the preview to the pointer so the assertions below read the
-                  clamp alone, not the grab offset the `'source'` default would add. */}
-              <Draggable.Preview
-                modifiers={Draggable.restrictToElement(boundsRef)}
-                offset="pointer"
-              />
-            </Draggable.Root>
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<BoundedDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      screen.getByTestId('bounds').getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
-
-      await lift(source, { clientX: 10, clientY: 10 });
-
-      // jsdom doesn't lay out, so stub the preview's measured size the clamp reads.
-      const clone = document.querySelector('[data-drag-preview]') as HTMLElement;
-      clone.getBoundingClientRect = () => new DOMRect(0, 0, 50, 30);
-
-      // Past the bottom-right corner, the clone stops at 200 minus its 50x30 size.
-      await dragOver(source, { clientX: 500, clientY: 500 });
-      expect(clone.style.translate).toBe('150px 170px');
-
-      await dragOver(source, { clientX: 80, clientY: 90 });
-      expect(clone.style.translate).toBe('80px 90px');
-    });
-
-    it('keeps the clone next to the source inside a Provider', async () => {
-      function Wiring() {
-        return (
-          <DraggableProvider>
-            <ClonedPreviewDraggable previewProps={{ offset: 'pointer' }} />
-          </DraggableProvider>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // A declared clone must not be mistaken for custom content and wait for React.
-      const clone = document.querySelector('.Card[data-drag-preview]') as HTMLElement;
-      expect(clone).not.toBeNull();
-      // The provider renders no element, so it moves nothing.
-      expect(clone.parentElement).toBe(source.parentElement);
-    });
-
-    it('warns rather than throwing when a draggable declares two previews', () => {
-      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      try {
-        // A wrapper can add its own preview next to the consumer's. Like a
-        // duplicate `Handle`, that warns instead of crashing production.
-        expect(() =>
-          rtlRender(
-            <Draggable.Root kind={testDragKind} data-testid="drag">
-              <Draggable.Preview>
-                <span>x</span>
-              </Draggable.Preview>
-              <Draggable.Preview />
-            </Draggable.Root>,
-          ),
-        ).not.toThrow();
-        expect(String(warnSpy.mock.calls[0][0])).toMatch(/more than one preview part/);
-      } finally {
-        warnSpy.mockRestore();
-      }
-    });
-
-    it('renders a single preview part under Strict Mode', async () => {
-      // Strict Mode re-runs the declaring layout effect after its cleanup, which must
-      // clear the first declaration so the second doesn't trigger the one-preview warning.
-      rtlRender(
-        <React.StrictMode>
-          <Draggable.Root kind={testDragKind} data-testid="drag">
-            <Draggable.Preview>
-              <span data-testid="preview">x</span>
-            </Draggable.Preview>
-          </Draggable.Root>
-        </React.StrictMode>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(screen.getByTestId('preview')).toHaveTextContent('x');
-    });
-
-    it('swaps between the two preview parts in a single commit', async () => {
-      // The outgoing part's cleanup has to run before the incoming part declares,
-      // or a valid swap would trigger the one-preview check.
-      function Swappable(props: { cloned: boolean }) {
-        return (
-          <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-            {props.cloned ? (
-              <Draggable.Preview />
-            ) : (
-              <Draggable.Preview>
-                <span data-testid="preview">x</span>
-              </Draggable.Preview>
-            )}
-          </Draggable.Root>
-        );
-      }
-
-      const { setProps } = await renderDnd(<Swappable cloned={false} />);
-      await setProps({ cloned: true });
-
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // The clone carries the source's class. A host never does.
-      expect(document.querySelector('.Card[data-drag-preview]')).not.toBeNull();
-    });
-
-    it('swaps back to a Draggable.Preview in a single commit', async () => {
-      // The reverse order, with a host declaring after a clone's cleanup.
-      function Swappable(props: { cloned: boolean }) {
-        return (
-          <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-            {props.cloned ? (
-              <Draggable.Preview />
-            ) : (
-              <Draggable.Preview>
-                <span data-testid="preview">x</span>
-              </Draggable.Preview>
-            )}
-          </Draggable.Root>
-        );
-      }
-
-      const { setProps } = await renderDnd(<Swappable cloned />);
-      await setProps({ cloned: false });
-
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(screen.getByTestId('preview')).toHaveTextContent('x');
-      expect(document.querySelector('.Card[data-drag-preview]')).toBeNull();
-    });
-  });
-
-  describe('Draggable.Preview', () => {
-    function DraggableWithPreview(props: {
-      options?: Partial<Draggable.Root.Props<any>>;
-      preview?: Draggable.Preview.Props['children'];
-      previewProps?: Omit<Draggable.Preview.Props, 'children'>;
-    }) {
-      const { options, preview, previewProps } = props;
-      return (
-        <Draggable.Root kind={testDragKind} {...options} data-testid="drag">
-          <Draggable.Preview {...previewProps}>{preview}</Draggable.Preview>
-        </Draggable.Root>
-      );
-    }
-
-    it('renders custom content without cloning the source', async () => {
-      function CardWithPreview() {
-        return (
-          <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-            <Draggable.Preview>
-              <span data-testid="preview">chip</span>
-            </Draggable.Preview>
-          </Draggable.Root>
-        );
-      }
-
-      await renderDnd(<CardWithPreview />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(screen.getByTestId('preview')).toBeInTheDocument();
-      // Declaring content turns cloning off, so two previews never follow the pointer.
-      expect(source.parentElement!.querySelector('.Card[data-drag-preview]')).toBeNull();
-    });
-
-    it('keeps the preview mounted during the drag and clears it when the drag ends', async () => {
-      await renderDnd(<DraggableWithPreview preview={<span data-testid="preview">hello</span>} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      expect(screen.queryByTestId('preview')).toBeNull();
-
-      // The overlay commits synchronously inside the dragstart handler.
-      fireDrag.dragStart(source);
-      expect(screen.getByTestId('preview')).toBeInTheDocument();
-
-      await flushRaf();
-      expect(screen.getByTestId('preview')).toBeInTheDocument();
-
-      cancel();
-      await flushRaf();
-      expect(screen.queryByTestId('preview')).toBeNull();
-    });
-
-    it('shows no preview at all when disabled', async () => {
-      rtlRender(
-        <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-          <Draggable.Preview disabled>
-            <span data-testid="preview">x</span>
-          </Draggable.Preview>
-        </Draggable.Root>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(document.querySelector('[data-drag-preview]')).toBeNull();
-      expect(screen.queryByTestId('preview')).toBeNull();
-      expect(source).toHaveAttribute('data-dragging');
-    });
-
-    it('forwards its remaining props onto the rendered element', async () => {
-      rtlRender(
-        <Draggable.Root kind={testDragKind} data-testid="drag">
-          <Draggable.Preview id="chip" data-chip="yes" aria-label="Card chip">
-            <span data-testid="preview">chip</span>
-          </Draggable.Preview>
-        </Draggable.Root>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      const element = screen.getByTestId('preview').parentElement as HTMLElement;
-      // The content renders off-document, so the copy can keep its `id` without a collision.
-      expect(element).toHaveAttribute('id', 'chip');
-      expect(element).toHaveAttribute('data-chip', 'yes');
-      expect(element).toHaveAttribute('aria-label', 'Card chip');
-    });
-
-    it('reads React context from above the provider, without leaving the source', async () => {
-      const ThemeContext = React.createContext('default');
-      function PreviewReader() {
-        const theme = React.useContext(ThemeContext);
-        return <span data-testid="preview">{theme}</span>;
-      }
-
-      // The provider sits inside the theme context, so the content it renders
-      // inherits it.
-      await renderDnd(
-        <ThemeContext.Provider value="dark">
-          <DraggableProvider>
-            <DraggableWithPreview preview={<PreviewReader />} />
-          </DraggableProvider>
-        </ThemeContext.Provider>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-      expect(screen.getByTestId('preview')).toHaveTextContent('dark');
-      // The element also stays where contextual CSS such as `.dark .Card` matches it.
-      expect(screen.getByTestId('preview').closest('[data-drag-preview]')!.parentElement).toBe(
-        source.parentElement,
-      );
-    });
-
-    it('applies className to the preview element', async () => {
-      rtlRender(
-        <DraggableWithPreview
-          preview={<span data-testid="preview">chip</span>}
-          previewProps={{ className: 'Ghost' }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // The part's own element is the positioned preview, with no host around it.
-      const element = screen.getByTestId('preview').parentElement as HTMLElement;
-      expect(element).toHaveClass('Ghost');
-      expect(element).toHaveAttribute('data-drag-preview', '');
-      expect(element).toHaveAttribute('data-base-ui-drag-preview', 'content');
-    });
-
-    it('renders the element the render prop returns, with no wrapper of its own', async () => {
-      rtlRender(
-        <DraggableWithPreview
-          preview={<span data-testid="preview">chip</span>}
-          previewProps={{ render: <section className="Chip" /> }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      const element = screen.getByTestId('preview').parentElement as HTMLElement;
-      expect(element.tagName).toBe('SECTION');
-      expect(element).toHaveClass('Chip');
-    });
-
-    it('places the preview at the offset it declares', async () => {
-      rtlRender(
-        <DraggableWithPreview
-          preview={<span data-testid="preview">x</span>}
-          previewProps={{ offset: { x: 5, y: 6 } }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source, { clientX: 30, clientY: 40 });
-      await dragOver(source, { clientX: 100, clientY: 120 });
-
-      // Pointer (100, 120) minus the declared offset (5, 6).
-      const host = document.querySelector('[data-base-ui-drag-preview]') as HTMLElement;
-      expect(host.style.translate).toBe('95px 114px');
-    });
-
-    it('builds the preview from the drag payload when the children are a function', async () => {
-      rtlRender(
-        <DraggableWithPreview
-          preview={({ source }) => <span data-testid="preview">{source.payload as string}</span>}
-          options={{ payload: 'card-1' }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(screen.getByTestId('preview')).toHaveTextContent('card-1');
-    });
-
-    it('invokes an offset callback with the overlay element', async () => {
-      const offsetSpy = vi.fn((_params: { container: HTMLElement }) => ({ x: 10, y: 20 }));
-      await renderDnd(
-        <DraggableWithPreview
-          preview={<span>preview</span>}
-          previewProps={{ offset: offsetSpy }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // A consumer centering on `container.offsetWidth` must measure the element the
-      // content rendered into.
-      expect(offsetSpy).toHaveBeenCalledTimes(1);
-      expect(offsetSpy.mock.calls[0][0].container).toBe(
-        document.querySelector('[data-base-ui-drag-preview]'),
-      );
-    });
-
-    it('applies the offset callback result to the overlay position', async () => {
-      await renderDnd(
-        <DraggableWithPreview
-          preview={<span data-testid="preview">x</span>}
-          previewProps={{ offset: () => ({ x: 10, y: 20 }) }}
-        />,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      await lift(source, { clientX: 100, clientY: 100 });
-      await dragOver(source, { clientX: 80, clientY: 90 });
-
-      const overlay = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      // Pointer (80, 90) minus the returned offset (10, 20).
-      expect(overlay.style.translate).toBe('70px 70px');
-    });
-
-    it('exposes the source size as CSS variables on the overlay element', async () => {
-      await renderDnd(<DraggableWithPreview preview={<span data-testid="preview">x</span>} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // The documented `--drag-source-*` variables must reach the React preview's
-      // overlay, not only the vanilla synthetic container.
-      const overlay = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      expect(overlay.style.getPropertyValue('--drag-source-width')).toBe('200px');
-      expect(overlay.style.getPropertyValue('--drag-source-height')).toBe('100px');
-    });
-
-    it('clamps the preview to a modifiers element when the pointer leaves it', async () => {
-      const committedPoints: Array<{ x: number; y: number }> = [];
-      function BoundedDraggable() {
-        const boundsRef = React.useRef<HTMLDivElement>(null);
-        return (
-          <React.Fragment>
-            <div ref={boundsRef} data-testid="bounds" />
-            <Draggable.Root
-              kind={testDragKind}
-              data-testid="drag"
-              onMove={({ location }) => {
-                committedPoints.push({
-                  x: location.current.input.clientX,
-                  y: location.current.input.clientY,
-                });
-              }}
-            >
-              {/* Pin to the pointer so the assertions read the clamp alone. */}
-              <Draggable.Preview
-                modifiers={Draggable.restrictToElement(boundsRef)}
-                offset="pointer"
-              >
-                <span data-testid="preview">x</span>
-              </Draggable.Preview>
-            </Draggable.Root>
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<BoundedDraggable />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-      screen.getByTestId('bounds').getBoundingClientRect = () => new DOMRect(0, 0, 200, 200);
-
-      await lift(source, { clientX: 10, clientY: 10 });
-
-      // jsdom doesn't lay out, so stub the preview's measured size the clamp reads.
-      const overlay = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      overlay.getBoundingClientRect = () => new DOMRect(0, 0, 50, 30);
-
-      // Past the bottom-right corner, the preview stops at 200 minus its 50x30 size.
-      await dragOver(source, { clientX: 500, clientY: 500 });
-      expect(overlay.style.translate).toBe('150px 170px');
-      await flushRaf();
-      // Only the preview is constrained. Hit-testing and the reported input keep
-      // the pointer's real position.
-      expect(committedPoints.at(-1)).toEqual({ x: 500, y: 500 });
-
-      await dragOver(source, { clientX: 80, clientY: 90 });
-      expect(overlay.style.translate).toBe('80px 90px');
-    });
-
-    it('renders the preview next to the source, so the app CSS applies to it', async () => {
-      await renderDnd(<DraggableWithPreview preview={<span data-testid="preview">x</span>} />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      const preview = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      expect(preview).not.toBeNull();
-      expect(preview.parentElement).toBe(source.parentElement);
-    });
-
-    it('injects the preview into the part`s own container', async () => {
-      function Wiring() {
-        const containerRef = React.useRef<HTMLDivElement>(null);
-        return (
-          <React.Fragment>
-            <div ref={containerRef} data-testid="container" />
-            <DraggableWithPreview
-              preview={<span data-testid="preview">x</span>}
-              previewProps={{ container: containerRef }}
-            />
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // `container` is the only thing that relocates a preview.
-      const host = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      expect(host.parentElement).toBe(screen.getByTestId('container'));
-    });
-
-    it('resolves a container callback from the source element', async () => {
-      function Wiring() {
-        return (
-          <div data-testid="board">
-            <DraggableWithPreview
-              preview={<span data-testid="preview">x</span>}
-              previewProps={{
-                container: (source: HTMLElement) => source.closest('[data-testid="board"]'),
-              }}
-            />
-          </div>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // The callback form reaches a container the caller has no ref to.
-      const host = screen
-        .getByTestId('preview')
-        .closest('[data-base-ui-drag-preview]') as HTMLElement;
-      expect(host.parentElement).toBe(screen.getByTestId('board'));
-    });
-
-    it('relocates the default clone through a preview container', async () => {
-      function Wiring() {
-        const containerRef = React.useRef<HTMLDivElement>(null);
-        return (
-          <React.Fragment>
-            <div ref={containerRef} data-testid="container" />
-            <DraggableProvider>
-              <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-                <Draggable.Preview container={containerRef} />
-              </Draggable.Root>
-            </DraggableProvider>
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      // The preview part configures the engine-built clone without custom content.
-      const clone = document.querySelector('.Card[data-drag-preview]') as HTMLElement;
-      expect(clone).not.toBeNull();
-      expect(clone.parentElement).toBe(screen.getByTestId('container'));
-    });
-
-    it('resolves the preview container that arrives after mount, at drag start', async () => {
-      function Wiring() {
-        const [container, setContainer] = React.useState<HTMLElement | null>(null);
-        return (
-          <React.Fragment>
-            <div ref={setContainer} data-testid="late-container" />
-            <DraggableProvider>
-              <Draggable.Root kind={testDragKind} data-testid="drag" className="Card">
-                <Draggable.Preview container={container ?? undefined} />
-              </Draggable.Root>
-            </DraggableProvider>
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      const clone = document.querySelector('.Card[data-drag-preview]') as HTMLElement;
-      expect(clone.parentElement).toBe(screen.getByTestId('late-container'));
-    });
-
-    it('keeps the provider context stable when its parent renders', async () => {
-      let rowCommits = 0;
-      const Row = React.memo(function Row() {
-        rowCommits += 1;
-        return <Draggable.Root kind={testDragKind} data-testid="drag" />;
-      });
-
-      function Wiring() {
-        const [, force] = React.useState(0);
-        return (
-          <React.Fragment>
-            <button type="button" data-testid="force" onClick={() => force((c) => c + 1)} />
-            <DraggableProvider>
-              <Row />
-            </DraggableProvider>
-          </React.Fragment>
-        );
-      }
-
-      await renderDnd(<Wiring />);
-      const countAfterMount = rowCommits;
-
-      fireEvent.click(screen.getByTestId('force'));
-
-      expect(rowCommits).toBe(countAfterMount);
-    });
-  });
-
-  describe('imperative preview', () => {
-    // An imperatively registered source has no component to hold a
-    // `Draggable.Preview`, so it declares the preview on the registration itself.
-    function ImperativeCard() {
-      const engine = Draggable.useManager();
-      const elementRef = React.useRef<HTMLDivElement>(null);
-      React.useEffect(
-        () =>
-          engine.registerSource(elementRef.current!, () => ({
-            kind: cardKind,
-            payload: { id: 'a' },
-            preview: { render: () => <span data-testid="preview">chip</span> },
-          })),
-        [engine],
-      );
-      return <div ref={elementRef} data-testid="drag" className="Card" />;
-    }
-
-    it('renders the preview for an imperatively registered source', async () => {
-      await renderDnd(
-        <DraggableProvider>
-          <ImperativeCard />
-        </DraggableProvider>,
-      );
-      const source = screen.getByTestId('drag');
-      source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-      fireDrag.dragStart(source);
-
-      expect(screen.getByTestId('preview')).toBeInTheDocument();
-      // The declaration must replace the clone, not race it.
-      expect(document.querySelectorAll('[data-drag-preview]')).toHaveLength(1);
-      expect(document.querySelector('.Card[data-drag-preview]')).toBeNull();
-    });
-
-    it('injects the clone into an explicit preview.container', async () => {
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      try {
-        function ContainedCard() {
-          const engine = Draggable.useManager();
-          const elementRef = React.useRef<HTMLDivElement>(null);
-          React.useEffect(
-            () =>
-              engine.registerSource(elementRef.current!, () => ({
-                kind: cardKind,
-                payload: { id: 'a' },
-                preview: { container: host },
-              })),
-            [engine],
-          );
-          return <div ref={elementRef} data-testid="drag" className="Card" />;
-        }
-
-        await renderDnd(<ContainedCard />);
-        const source = screen.getByTestId('drag');
-        source.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
-
-        fireDrag.dragStart(source);
-
-        expect(host.querySelector('[data-drag-preview]')).not.toBeNull();
-      } finally {
-        host.remove();
-      }
     });
   });
 
@@ -1703,6 +767,8 @@ describe('Draggable.Root', () => {
     // A misplaced part throws instead of configuring nothing.
     it.each([
       ['Draggable.Handle', <Draggable.Handle key="h" />],
+      ['Draggable.Portal', <Draggable.Portal key="o" />],
+      ['Draggable.Positioner', <Draggable.Positioner key="p" />],
       ['Draggable.Preview', <Draggable.Preview key="c" />],
     ])('throws when %s is rendered outside Draggable.Root', (_name, element) => {
       // React logs the uncaught render error through console.error in dev.

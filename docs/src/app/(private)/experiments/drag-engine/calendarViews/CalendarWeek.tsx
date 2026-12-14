@@ -28,6 +28,7 @@ import {
   useCalendarView,
   makeEventId,
 } from '../calendarLogic';
+import theme from '../theme.module.css';
 import styles from '../calendar.module.css';
 
 const WEEKDAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -189,29 +190,6 @@ function WeekAllDayCell(props: { dayMs: number }) {
     <Draggable.Root
       kind={calEventCreateKind}
       payload={createPayload}
-      render={
-        <Draggable.Target
-          kind={calAllDayRowKind}
-          accept={CAL_DRAG_KINDS}
-          payload={cellPayload}
-          onDraggableMove={(eventDetails) => {
-            const next = resolveDropPreview(eventDetails.source, eventDetails.currentTarget);
-            if (!next) {
-              return;
-            }
-            const current = dropPreviewRef.current;
-            if (
-              !current ||
-              current.start !== next.start ||
-              current.end !== next.end ||
-              current.intent !== next.intent ||
-              current.allDay !== next.allDay
-            ) {
-              setDropPreview(next);
-            }
-          }}
-        />
-      }
       onMoveEnd={(eventDetails) => {
         if (eventDetails.target !== null) {
           consumeDropPreview();
@@ -231,10 +209,35 @@ function WeekAllDayCell(props: { dayMs: number }) {
           });
         }
       }}
-      className={styles.weekAllDayCell}
     >
-      {/* No clone of the cell: the drop preview in the grid shows the range being created. */}
-      <Draggable.Preview disabled />
+      <Draggable.Trigger
+        render={
+          <Draggable.Target
+            kind={calAllDayRowKind}
+            accept={CAL_DRAG_KINDS}
+            payload={cellPayload}
+            onDraggableMove={(eventDetails) => {
+              const next = resolveDropPreview(eventDetails.source, eventDetails.currentTarget);
+              if (!next) {
+                return;
+              }
+              const current = dropPreviewRef.current;
+              if (
+                !current ||
+                current.start !== next.start ||
+                current.end !== next.end ||
+                current.intent !== next.intent ||
+                current.allDay !== next.allDay
+              ) {
+                setDropPreview(next);
+              }
+            }}
+          />
+        }
+        className={styles.weekAllDayCell}
+      >
+        {/* No clone of the cell: the drop preview in the grid shows the range being created. */}
+      </Draggable.Trigger>
     </Draggable.Root>
   );
 }
@@ -274,26 +277,33 @@ function WeekAllDayBar(props: { event: CalendarEvent; segment: WeekEventSegment 
           });
         }
       }}
-      className={styles.monthEventBar}
-      style={{
-        gridColumn: `${segment.startCol + 1} / span ${segment.span}`,
-        gridRow: segment.track + 1,
-      }}
-      role="button"
-      tabIndex={0}
-      data-continues-before={segment.continuesFromBefore ? 'true' : undefined}
-      data-continues-after={segment.continuesAfter ? 'true' : undefined}
-      title={`${event.title} · ${formatRange(event.start, event.end, event.allDay)}`}
     >
-      <Draggable.Preview offset="pointer">
-        <div className={styles.dragPreview}>
-          <div className={styles.dragPreviewTitle}>{event.title}</div>
-          <div className={styles.dragPreviewMeta}>
-            {formatRange(event.start, event.end, event.allDay)}
-          </div>
-        </div>
-      </Draggable.Preview>
-      {event.title}
+      <Draggable.Trigger
+        className={styles.monthEventBar}
+        style={{
+          gridColumn: `${segment.startCol + 1} / span ${segment.span}`,
+          gridRow: segment.track + 1,
+        }}
+        role="button"
+        tabIndex={0}
+        data-continues-before={segment.continuesFromBefore ? 'true' : undefined}
+        data-continues-after={segment.continuesAfter ? 'true' : undefined}
+        title={`${event.title} · ${formatRange(event.start, event.end, event.allDay)}`}
+      >
+        {event.title}
+      </Draggable.Trigger>
+      <Draggable.Portal className={theme.tokens}>
+        <Draggable.Positioner offset="pointer">
+          <Draggable.Preview>
+            <div className={styles.dragPreview}>
+              <div className={styles.dragPreviewTitle}>{event.title}</div>
+              <div className={styles.dragPreviewMeta}>
+                {formatRange(event.start, event.end, event.allDay)}
+              </div>
+            </div>
+          </Draggable.Preview>
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }
@@ -379,36 +389,6 @@ function WeekDayColumn(props: { dayMs: number; events: CalendarEvent[] }) {
   return (
     <Draggable.Root
       kind={calEventCreateKind}
-      render={
-        <Draggable.Target
-          kind={calDayColumnKind}
-          accept={CAL_DRAG_KINDS}
-          payload={columnPayload}
-          canDrop={({ source }) => {
-            // All-day drags belong in the all-day row.
-            return !source.payload.allDay;
-          }}
-          // One day divides into `DAY_MS / snap` slots. It's a callback because the
-          // snap setting can change at runtime.
-          snap={() => ({ y: DAY_MS / (snapRef.current * MINUTE_MS) })}
-          onDraggableMove={(eventDetails) => {
-            const next = resolveDropPreview(eventDetails.source, eventDetails.currentTarget);
-            if (!next) {
-              return;
-            }
-            const current = dropPreviewRef.current;
-            if (
-              !current ||
-              current.start !== next.start ||
-              current.end !== next.end ||
-              current.intent !== next.intent ||
-              current.allDay !== next.allDay
-            ) {
-              setDropPreview(next);
-            }
-          }}
-        />
-      }
       payload={payload}
       onMoveStart={(eventDetails) => {
         const input = eventDetails.location.initial.input;
@@ -416,13 +396,9 @@ function WeekDayColumn(props: { dayMs: number; events: CalendarEvent[] }) {
         const offsetPx = input.clientY - rect.top;
         const rawMs = dayMsRef.current + offsetPx * (HOUR_MS / hourPxRef.current);
         const snapped = snapToMinutes(rawMs, snapRef.current);
-        eventDetails.source.updatePayload({
-          anchorMs: Math.max(
-            dayMsRef.current,
-            Math.min(dayMsRef.current + DAY_MS - MINUTE_MS, snapped),
-          ),
-          allDay: false,
-        });
+        eventDetails.source.updateDragData(
+          Math.max(dayMsRef.current, Math.min(dayMsRef.current + DAY_MS - MINUTE_MS, snapped)),
+        );
       }}
       onMoveEnd={(eventDetails) => {
         if (eventDetails.target !== null) {
@@ -443,28 +419,65 @@ function WeekDayColumn(props: { dayMs: number; events: CalendarEvent[] }) {
           });
         }
       }}
-      className={styles.weekColumn}
     >
-      <Draggable.Preview offset="pointer">
-        <div className={styles.dragPreview}>
-          <div className={styles.dragPreviewTitle}>New event</div>
-        </div>
-      </Draggable.Preview>
-      {segments.map((seg) => (
-        <WeekTimedEvent key={`${seg.event.id}-${seg.visibleStart}`} dayMs={dayMs} segment={seg} />
-      ))}
-      {previewBlock && dropPreview && (
-        <div
-          className={styles.weekDropPreview}
-          data-intent={dropPreview.intent}
-          style={{ top: previewBlock.top, height: previewBlock.height }}
-        >
-          {dropPreview.intent === 'create' ? 'New event' : ''}
-          <div className={styles.weekEventTime}>
-            {formatTime(dropPreview.start)} – {formatTime(dropPreview.end)}
+      <Draggable.Trigger
+        render={
+          <Draggable.Target
+            kind={calDayColumnKind}
+            accept={CAL_DRAG_KINDS}
+            payload={columnPayload}
+            canDrop={({ source }) => {
+              // All-day drags belong in the all-day row.
+              return !source.payload.allDay;
+            }}
+            // One day divides into `DAY_MS / snap` slots. It's a callback because the
+            // snap setting can change at runtime.
+            snap={() => ({ y: DAY_MS / (snapRef.current * MINUTE_MS) })}
+            onDraggableMove={(eventDetails) => {
+              const next = resolveDropPreview(eventDetails.source, eventDetails.currentTarget);
+              if (!next) {
+                return;
+              }
+              const current = dropPreviewRef.current;
+              if (
+                !current ||
+                current.start !== next.start ||
+                current.end !== next.end ||
+                current.intent !== next.intent ||
+                current.allDay !== next.allDay
+              ) {
+                setDropPreview(next);
+              }
+            }}
+          />
+        }
+        className={styles.weekColumn}
+      >
+        {segments.map((seg) => (
+          <WeekTimedEvent key={`${seg.event.id}-${seg.visibleStart}`} dayMs={dayMs} segment={seg} />
+        ))}
+        {previewBlock && dropPreview && (
+          <div
+            className={styles.weekDropPreview}
+            data-intent={dropPreview.intent}
+            style={{ top: previewBlock.top, height: previewBlock.height }}
+          >
+            {dropPreview.intent === 'create' ? 'New event' : ''}
+            <div className={styles.weekEventTime}>
+              {formatTime(dropPreview.start)} – {formatTime(dropPreview.end)}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </Draggable.Trigger>
+      <Draggable.Portal className={theme.tokens}>
+        <Draggable.Positioner offset="pointer">
+          <Draggable.Preview>
+            <div className={styles.dragPreview}>
+              <div className={styles.dragPreviewTitle}>New event</div>
+            </div>
+          </Draggable.Preview>
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }
@@ -508,26 +521,33 @@ function WeekTimedEvent(props: { dayMs: number; segment: TimedSegment }) {
           });
         }
       }}
-      className={styles.weekEvent}
-      style={{ top, height }}
-      role="button"
-      tabIndex={0}
-      title={`${event.title} · ${formatRange(event.start, event.end, event.allDay)}`}
     >
-      <Draggable.Preview offset="pointer">
-        <div className={styles.dragPreview}>
-          <div className={styles.dragPreviewTitle}>{event.title}</div>
-          <div className={styles.dragPreviewMeta}>
-            {formatRange(event.start, event.end, event.allDay)}
-          </div>
+      <Draggable.Trigger
+        className={styles.weekEvent}
+        style={{ top, height }}
+        role="button"
+        tabIndex={0}
+        title={`${event.title} · ${formatRange(event.start, event.end, event.allDay)}`}
+      >
+        {segment.isStartSegment && <WeekResizeHandle event={event} edge="start" />}
+        <div className={styles.weekEventTitle}>{event.title}</div>
+        <div className={styles.weekEventTime}>
+          {formatTime(event.start)} – {formatTime(event.end)}
         </div>
-      </Draggable.Preview>
-      {segment.isStartSegment && <WeekResizeHandle event={event} edge="start" />}
-      <div className={styles.weekEventTitle}>{event.title}</div>
-      <div className={styles.weekEventTime}>
-        {formatTime(event.start)} – {formatTime(event.end)}
-      </div>
-      {segment.isEndSegment && <WeekResizeHandle event={event} edge="end" />}
+        {segment.isEndSegment && <WeekResizeHandle event={event} edge="end" />}
+      </Draggable.Trigger>
+      <Draggable.Portal className={theme.tokens}>
+        <Draggable.Positioner offset="pointer">
+          <Draggable.Preview>
+            <div className={styles.dragPreview}>
+              <div className={styles.dragPreviewTitle}>{event.title}</div>
+              <div className={styles.dragPreviewMeta}>
+                {formatRange(event.start, event.end, event.allDay)}
+              </div>
+            </div>
+          </Draggable.Preview>
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }
@@ -549,7 +569,6 @@ function WeekResizeHandle(props: { event: CalendarEvent; edge: 'start' | 'end' }
   );
   return (
     <Draggable.Root
-      render={<span />}
       kind={calEventResizeKind}
       payload={resizePayload}
       onMoveEnd={(eventDetails) => {
@@ -567,17 +586,24 @@ function WeekResizeHandle(props: { event: CalendarEvent; edge: 'start' | 'end' }
           });
         }
       }}
-      className={edge === 'start' ? styles.weekResizeTop : styles.weekResizeBottom}
-      aria-hidden="true"
     >
-      <Draggable.Preview offset="pointer">
-        <div className={styles.dragPreview}>
-          <div className={styles.dragPreviewTitle}>{event.title}</div>
-          <div className={styles.dragPreviewMeta}>
-            {edge === 'start' ? 'Resize start' : 'Resize end'}
-          </div>
-        </div>
-      </Draggable.Preview>
+      <Draggable.Trigger
+        render={<span />}
+        className={edge === 'start' ? styles.weekResizeTop : styles.weekResizeBottom}
+        aria-hidden="true"
+      ></Draggable.Trigger>
+      <Draggable.Portal className={theme.tokens}>
+        <Draggable.Positioner offset="pointer">
+          <Draggable.Preview>
+            <div className={styles.dragPreview}>
+              <div className={styles.dragPreviewTitle}>{event.title}</div>
+              <div className={styles.dragPreviewMeta}>
+                {edge === 'start' ? 'Resize start' : 'Resize end'}
+              </div>
+            </div>
+          </Draggable.Preview>
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }

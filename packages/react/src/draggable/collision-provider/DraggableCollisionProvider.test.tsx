@@ -6,8 +6,7 @@ import { firePointer } from '#test-utils';
 import { Draggable } from '@base-ui/react/draggable';
 import { createDndRenderer } from '../../../test/dndEngine';
 import { lift, dragOver, drop, cancel, flushRaf, setupDragEngineTests } from '../../../test/dnd';
-import { cancelDrag } from '../../utils/drag-and-drop/synthetic/pickupRecognizer';
-import { getActiveSession } from '../../utils/drag-and-drop/core/dragSession';
+import { cancelDrag } from '../../utils/drag-and-drop/synthetic/syntheticSensor';
 
 setupDragEngineTests();
 const kind = Draggable.createKind<string>('collision-test');
@@ -16,14 +15,14 @@ const objectKind = Draggable.createKind<{ id: string }>('collision-object-test')
 function Items({ snap }: { snap?: Draggable.Root.Props<string>['snap'] }) {
   return (
     <React.Fragment>
-      <Draggable.Root kind={kind} payload="a" data-testid="a">
-        <Draggable.Preview disabled />
+      <Draggable.Root kind={kind} payload="a">
+        <Draggable.Trigger data-testid="a"></Draggable.Trigger>
       </Draggable.Root>
-      <Draggable.Root kind={kind} payload="b" data-testid="b" snap={snap}>
-        <Draggable.Preview disabled />
+      <Draggable.Root kind={kind} payload="b" snap={snap}>
+        <Draggable.Trigger data-testid="b"></Draggable.Trigger>
       </Draggable.Root>
-      <Draggable.Root kind={kind} payload="c" data-testid="c">
-        <Draggable.Preview disabled />
+      <Draggable.Root kind={kind} payload="c">
+        <Draggable.Trigger data-testid="c"></Draggable.Trigger>
       </Draggable.Root>
     </React.Fragment>
   );
@@ -39,6 +38,20 @@ function measure() {
   return { items, spies };
 }
 
+/** Counts writes to `element`'s inline style until the returned function is called. */
+function observeStyleWrites(element: HTMLElement) {
+  let count = 0;
+  const observer = new MutationObserver((records) => {
+    count += records.length;
+  });
+  observer.observe(element, { attributeFilter: ['style'] });
+  return () => {
+    count += observer.takeRecords().length;
+    observer.disconnect();
+    return count;
+  };
+}
+
 describe('Draggable.CollisionProvider', () => {
   const { renderDnd } = createDndRenderer();
 
@@ -48,10 +61,12 @@ describe('Draggable.CollisionProvider', () => {
     function Example({ collision }: { collision: boolean }) {
       return (
         <Draggable.CollisionProvider kind={kind} onCollisionChange={changed} onMoveEnd={ended}>
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
-          <Draggable.Root kind={kind} payload="b" data-testid="b" collision={collision} />
+          <Draggable.Root kind={kind} payload="b" collision={collision}>
+            <Draggable.Trigger data-testid="b" />
+          </Draggable.Root>
         </Draggable.CollisionProvider>
       );
     }
@@ -69,13 +84,122 @@ describe('Draggable.CollisionProvider', () => {
     expect(ended.mock.lastCall?.[0].target).toBeNull();
   });
 
+  it('keeps the payload of a hovered item after it unmounts', async () => {
+    const changed = vi.fn();
+    function Example({ withB }: { withB: boolean }) {
+      return (
+        <Draggable.CollisionProvider kind={kind} onCollisionChange={changed}>
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
+          </Draggable.Root>
+          {withB && (
+            <Draggable.Root kind={kind} payload="b">
+              <Draggable.Trigger data-testid="b" />
+            </Draggable.Root>
+          )}
+        </Draggable.CollisionProvider>
+      );
+    }
+    const { rerender } = await renderDnd(<Example withB />);
+    const a = screen.getByTestId('a');
+    const b = screen.getByTestId('b');
+    b.getBoundingClientRect = () => new DOMRect(0, 100, 100, 100);
+    await lift(a);
+    await dragOver(b, { clientY: 120 });
+    expect(changed.mock.lastCall?.[0].target.payload).toBe('b');
+    await rerender(<Example withB={false} />);
+    expect(changed.mock.lastCall?.[0].target).toBeNull();
+    expect(changed.mock.lastCall?.[0].previousTarget.payload).toBe('b');
+  });
+
+  it('keeps the drag when the dragged item opts out mid-drag, then leaves it out', async () => {
+    const changed = vi.fn();
+    const ended = vi.fn();
+    function Example({ collision }: { collision: boolean }) {
+      return (
+        <Draggable.CollisionProvider kind={kind} onCollisionChange={changed} onMoveEnd={ended}>
+          <Draggable.Root kind={kind} payload="a" collision={collision}>
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
+          </Draggable.Root>
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
+          </Draggable.Root>
+          <Draggable.Root kind={kind} payload="c">
+            <Draggable.Trigger data-testid="c"></Draggable.Trigger>
+          </Draggable.Root>
+        </Draggable.CollisionProvider>
+      );
+    }
+    const { rerender } = await renderDnd(<Example collision />);
+    const {
+      items: [a, b, c],
+    } = measure();
+    await lift(b);
+    drop(a, { clientY: 20 });
+    expect(ended.mock.lastCall?.[0].target.payload).toBe('a');
+
+    await lift(a);
+    await dragOver(b, { clientY: 120 });
+    expect(changed.mock.lastCall?.[0].target.payload).toBe('b');
+    const styleWrites = observeStyleWrites(a);
+    await rerender(<Example collision={false} />);
+    // Registering the source again would reset its `user-select`.
+    expect(styleWrites()).toBe(0);
+    await dragOver(c, { clientY: 220 });
+    expect(changed.mock.lastCall?.[0].target.payload).toBe('c');
+    drop(c, { clientY: 220 });
+    expect(ended).toHaveBeenCalledTimes(2);
+    expect(ended.mock.lastCall?.[0].target.payload).toBe('c');
+
+    await lift(b);
+    drop(a, { clientY: 20 });
+    expect(ended.mock.lastCall?.[0].target).toBeNull();
+  });
+
+  it('keeps the drag when the dragged item moves to another group mid-drag, then reports to it', async () => {
+    const otherKind = Draggable.createKind<string>('other-collision-kind');
+    const outerChanged = vi.fn();
+    const outerEnded = vi.fn();
+    const innerChanged = vi.fn();
+    function Example({ innerKind }: { innerKind: typeof kind }) {
+      return (
+        <Draggable.CollisionProvider
+          kind={kind}
+          onCollisionChange={outerChanged}
+          onMoveEnd={outerEnded}
+        >
+          <Draggable.CollisionProvider kind={innerKind} onCollisionChange={innerChanged}>
+            <Items />
+          </Draggable.CollisionProvider>
+        </Draggable.CollisionProvider>
+      );
+    }
+    const { rerender } = await renderDnd(<Example innerKind={kind} />);
+    const {
+      items: [a, b],
+    } = measure();
+    await lift(a);
+    await dragOver(b, { clientY: 120 });
+    expect(innerChanged.mock.lastCall?.[0].target.payload).toBe('b');
+    expect(outerChanged).not.toHaveBeenCalled();
+    const styleWrites = observeStyleWrites(a);
+    // The items no longer match the inner group, so they join the outer one.
+    await rerender(<Example innerKind={otherKind} />);
+    expect(styleWrites()).toBe(0);
+    await dragOver(b, { clientY: 130 });
+    expect(outerChanged.mock.lastCall?.[0].target.payload).toBe('b');
+    drop(b, { clientY: 130 });
+    expect(outerEnded).toHaveBeenCalledTimes(1);
+    expect(outerEnded.mock.lastCall?.[0].target.payload).toBe('b');
+  });
+
   it('does not report a collision after a replayed start cancels the drag', async () => {
     const changed = vi.fn();
     const ended = vi.fn();
     await renderDnd(
       <React.Fragment>
-        <Draggable.Root kind={kind} payload="a" data-testid="a">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="a">
+          <Draggable.Trigger data-testid="a"></Draggable.Trigger>
         </Draggable.Root>
         <Draggable.CollisionProvider
           kind={kind}
@@ -83,7 +207,9 @@ describe('Draggable.CollisionProvider', () => {
           onCollisionChange={changed}
           onMoveEnd={ended}
         >
-          <Draggable.Root kind={kind} payload="b" data-testid="b" />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b" />
+          </Draggable.Root>
         </Draggable.CollisionProvider>
       </React.Fragment>,
     );
@@ -103,8 +229,8 @@ describe('Draggable.CollisionProvider', () => {
     function Example({ withList }: { withList: boolean }) {
       return (
         <React.Fragment>
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
           {withList && (
             <Draggable.CollisionProvider
@@ -113,7 +239,9 @@ describe('Draggable.CollisionProvider', () => {
               onCollisionChange={changed}
               onMoveEnd={ended}
             >
-              <Draggable.Root kind={kind} payload="b" data-testid="b" />
+              <Draggable.Root kind={kind} payload="b">
+                <Draggable.Trigger data-testid="b" />
+              </Draggable.Root>
             </Draggable.CollisionProvider>
           )}
         </React.Fragment>
@@ -154,16 +282,12 @@ describe('Draggable.CollisionProvider', () => {
             }
           }}
         >
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
-          <Draggable.Root
-            kind={kind}
-            payload="b"
-            data-testid="b"
-            data-over={over === 'b'}
-            ref={() => {}}
-          />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b" data-over={over === 'b'} ref={() => {}} />
+          </Draggable.Root>
         </Draggable.CollisionProvider>
       );
     }
@@ -273,15 +397,16 @@ describe('Draggable.CollisionProvider', () => {
         <Draggable.Root
           kind={kind}
           payload="a"
-          data-testid="a"
           onMoveEnd={() => {
             steps = 10;
             target.getBoundingClientRect = () => new DOMRect(0, 1000, 100, 100);
           }}
         >
-          <Draggable.Preview disabled />
+          <Draggable.Trigger data-testid="a"></Draggable.Trigger>
         </Draggable.Root>
-        <Draggable.Root kind={kind} payload="b" data-testid="b" snap={snap} />
+        <Draggable.Root kind={kind} payload="b" snap={snap}>
+          <Draggable.Trigger data-testid="b" />
+        </Draggable.Root>
       </Draggable.CollisionProvider>,
     );
     const a = screen.getByTestId('a');
@@ -351,14 +476,13 @@ describe('Draggable.CollisionProvider', () => {
             <Draggable.Root
               kind={kind}
               payload="a"
-              data-testid="a"
               onMoveStart={() => ReactDOM.flushSync(() => setVisible(false))}
             >
-              <Draggable.Preview disabled />
+              <Draggable.Trigger data-testid="a"></Draggable.Trigger>
             </Draggable.Root>
           )}
-          <Draggable.Root kind={kind} payload="b" data-testid="b">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
       );
@@ -403,7 +527,9 @@ describe('Draggable.CollisionProvider', () => {
       <Draggable.CollisionProvider kind={kind} onCollisionChange={changed} onMoveEnd={ended}>
         <Items />
         <Draggable.Root kind={kind} payload="outer">
-          <Draggable.Target accept={kind} data-testid="explicit" onDraggableDrop={targetDrop} />
+          <Draggable.Trigger>
+            <Draggable.Target accept={kind} data-testid="explicit" onDraggableDrop={targetDrop} />
+          </Draggable.Trigger>
         </Draggable.Root>
       </Draggable.CollisionProvider>,
     );
@@ -425,12 +551,12 @@ describe('Draggable.CollisionProvider', () => {
     const ended = vi.fn();
     await renderDnd(
       <Draggable.CollisionProvider kind={kind} onMoveEnd={ended}>
-        <Draggable.Root kind={kind} payload="a" data-testid="a">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="a">
+          <Draggable.Trigger data-testid="a"></Draggable.Trigger>
         </Draggable.Root>
         <Draggable.Target accept={kind} canDrop={() => 'reject'}>
-          <Draggable.Root kind={kind} payload="b" data-testid="b">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.Target>
       </Draggable.CollisionProvider>,
@@ -451,13 +577,13 @@ describe('Draggable.CollisionProvider', () => {
     await renderDnd(
       <React.Fragment>
         <Draggable.CollisionProvider kind={kind} onMoveEnd={sourceEnd}>
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
         <Draggable.CollisionProvider kind={kind} onMoveEnd={targetEnd}>
-          <Draggable.Root kind={kind} payload="b" data-testid="b">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
       </React.Fragment>,
@@ -479,8 +605,8 @@ describe('Draggable.CollisionProvider', () => {
     await renderDnd(
       <React.Fragment>
         <Draggable.CollisionProvider kind={kind}>
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
         <Draggable.CollisionProvider
@@ -497,8 +623,8 @@ describe('Draggable.CollisionProvider', () => {
             targetEnd(eventDetails);
           }}
         >
-          <Draggable.Root kind={kind} payload="b" data-testid="b">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
       </React.Fragment>,
@@ -543,13 +669,13 @@ describe('Draggable.CollisionProvider', () => {
     await renderDnd(
       <React.Fragment>
         <Draggable.CollisionProvider kind={kind}>
-          <Draggable.Root kind={kind} payload="a" data-testid="a">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a">
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
         <Draggable.CollisionProvider kind={kind} onMoveStart={otherStart} onMoveEnd={otherEnd}>
-          <Draggable.Root kind={kind} payload="b" data-testid="b">
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b">
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </Draggable.CollisionProvider>
       </React.Fragment>,
@@ -565,14 +691,14 @@ describe('Draggable.CollisionProvider', () => {
     const changed = vi.fn();
     await renderDnd(
       <Draggable.CollisionProvider kind={kind} onCollisionChange={changed}>
-        <Draggable.Root kind={kind} payload="a" data-testid="a">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="a">
+          <Draggable.Trigger data-testid="a"></Draggable.Trigger>
         </Draggable.Root>
-        <Draggable.Root kind={kind} payload="b" data-testid="b" disabled>
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="b" disabled>
+          <Draggable.Trigger data-testid="b"></Draggable.Trigger>
         </Draggable.Root>
-        <Draggable.Root kind={kind} payload="c" data-testid="c">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="c">
+          <Draggable.Trigger data-testid="c"></Draggable.Trigger>
         </Draggable.Root>
       </Draggable.CollisionProvider>,
     );
@@ -619,20 +745,18 @@ describe('Draggable.CollisionProvider', () => {
             <Draggable.Root
               kind={kind}
               payload="a"
-              data-testid="a"
               collisionElement={(element) => element.parentElement!}
             >
-              <Draggable.Preview disabled />
+              <Draggable.Trigger data-testid="a"></Draggable.Trigger>
             </Draggable.Root>
           </div>
           <div data-testid="row-b">
             <Draggable.Root
               kind={kind}
               payload="b"
-              data-testid="b"
               collisionElement={(element) => element.parentElement!}
             >
-              <Draggable.Preview disabled />
+              <Draggable.Trigger data-testid="b"></Draggable.Trigger>
             </Draggable.Root>
           </div>
         </Draggable.CollisionProvider>
@@ -682,8 +806,8 @@ describe('Draggable.CollisionProvider', () => {
         >
           <div data-testid="list">
             {items.map((item) => (
-              <Draggable.Root key={item} kind={kind} payload={item} data-testid={item}>
-                <Draggable.Preview disabled />
+              <Draggable.Root key={item} kind={kind} payload={item}>
+                <Draggable.Trigger data-testid={item}></Draggable.Trigger>
               </Draggable.Root>
             ))}
           </div>
@@ -722,8 +846,8 @@ describe('Draggable.CollisionProvider', () => {
         >
           {['a', 'b'].map((id) => (
             // Inline payload objects get a new identity on every render.
-            <Draggable.Root key={id} kind={objectKind} payload={{ id }} data-testid={id}>
-              <Draggable.Preview disabled />
+            <Draggable.Root key={id} kind={objectKind} payload={{ id }}>
+              <Draggable.Trigger data-testid={id}></Draggable.Trigger>
             </Draggable.Root>
           ))}
         </Draggable.CollisionProvider>
@@ -782,29 +906,6 @@ describe('Draggable.CollisionProvider', () => {
         getLocalPoint: expect.any(Function),
       }),
     );
-    cancel();
-  });
-
-  it("reports an item's updated payload to the group after its drag", async () => {
-    const changed = vi.fn();
-    const canCollide = vi.fn(() => true);
-    await renderDnd(
-      <Draggable.CollisionProvider kind={kind} onCollisionChange={changed} canCollide={canCollide}>
-        <Items />
-      </Draggable.CollisionProvider>,
-    );
-    const {
-      items: [a, b],
-    } = measure();
-    // The override outlives the drag while the `payload` prop stays the same.
-    await lift(a);
-    getActiveSession()!.source.updatePayload('a2');
-    cancel();
-
-    await lift(b);
-    await dragOver(a, { clientY: 20 });
-    expect(changed.mock.lastCall?.[0].target.payload).toBe('a2');
-    expect(canCollide).toHaveBeenLastCalledWith(expect.objectContaining({ payload: 'a2' }));
     cancel();
   });
 
@@ -874,11 +975,11 @@ describe('Draggable.CollisionProvider', () => {
     const ended = vi.fn();
     await renderDnd(
       <Draggable.CollisionProvider kind={kind} onMoveEnd={ended}>
-        <Draggable.Root kind={kind} payload="a" data-testid="a">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="a">
+          <Draggable.Trigger data-testid="a"></Draggable.Trigger>
         </Draggable.Root>
-        <Draggable.Root kind={kind} payload="b" collision={false} data-testid="b">
-          <Draggable.Preview disabled />
+        <Draggable.Root kind={kind} payload="b" collision={false}>
+          <Draggable.Trigger data-testid="b"></Draggable.Trigger>
         </Draggable.Root>
       </Draggable.CollisionProvider>,
     );
@@ -894,13 +995,13 @@ describe('Draggable.CollisionProvider', () => {
     await renderDnd(
       <Draggable.CollisionProvider kind={kind} onCollisionChange={changed}>
         <div data-testid="row-a">
-          <Draggable.Root kind={kind} payload="a" data-testid="a" collisionElement={rowElement}>
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="a" collisionElement={rowElement}>
+            <Draggable.Trigger data-testid="a"></Draggable.Trigger>
           </Draggable.Root>
         </div>
         <div data-testid="row-b">
-          <Draggable.Root kind={kind} payload="b" data-testid="b" collisionElement={rowElement}>
-            <Draggable.Preview disabled />
+          <Draggable.Root kind={kind} payload="b" collisionElement={rowElement}>
+            <Draggable.Trigger data-testid="b"></Draggable.Trigger>
           </Draggable.Root>
         </div>
       </Draggable.CollisionProvider>,

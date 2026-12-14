@@ -1,69 +1,68 @@
 'use client';
 import * as React from 'react';
-import { Listbox } from '@base-ui/react/listbox';
-import styles from './index.module.css';
+import { Draggable } from '@base-ui/react/draggable';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
+import styles from '../../reordering/css-modules/index.module.css';
 
 interface Song {
   title: string;
-  artist: string;
-  value: string;
 }
 
-const initialItems: Song[] = [
-  { title: 'Bohemian Rhapsody', artist: 'Queen', value: 'bohemian-rhapsody' },
-  { title: 'Billie Jean', artist: 'Michael Jackson', value: 'billie-jean' },
-  { title: 'Hotel California', artist: 'Eagles', value: 'hotel-california' },
-  { title: 'Superstition', artist: 'Stevie Wonder', value: 'superstition' },
-  { title: 'Dancing Queen', artist: 'ABBA', value: 'dancing-queen' },
+const initialSongs: Song[] = [
+  { title: 'Billie Jean' },
+  { title: 'Dancing Queen' },
+  { title: 'Hotel California' },
+  { title: 'Heroes' },
+  { title: 'Superstition' },
+  { title: 'Respect' },
 ];
 
 export default function ExampleListboxLiveReordering() {
-  const [items, setItems] = React.useState(initialItems);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const [songs, setSongs] = React.useState(initialSongs);
 
   return (
-    <div className={styles.Field}>
-      <Listbox.ReorderProvider reorderOn="move" onItemsReorder={setItems}>
-        <Listbox.Root defaultValue={[initialItems[0]]}>
-          <Listbox.Label className={styles.Label}>Queue</Listbox.Label>
-          <Listbox.List className={styles.List}>
-            {items.map((item) => (
-              <Listbox.Item key={item.value} value={item} className={styles.Item}>
-                <span className={styles.DragGrip} aria-hidden="true">
-                  <GripIcon />
-                </span>
+    <Listbox.ReorderProvider reorderOn="move" onItemsReorder={setSongs}>
+      <Listbox.Root defaultValue={initialSongs[0]}>
+        <div className={styles.Panel}>
+          <div className={styles.Header}>
+            <Listbox.Label className={styles.Label}>Queue</Listbox.Label>
+          </div>
+          <Listbox.List ref={listRef} className={styles.List}>
+            {songs.map((song) => (
+              <Listbox.Item key={song.title} value={song} className={styles.Item}>
                 <Listbox.ItemIndicator className={styles.ItemIndicator}>
-                  <CheckIcon className={styles.ItemIndicatorIcon} />
+                  <CheckIcon />
                 </Listbox.ItemIndicator>
-                <Listbox.ItemText className={styles.ItemText}>
-                  <span className={styles.ItemTitle}>{item.title}</span>
-                  <span className={styles.ItemArtist}>{item.artist}</span>
-                </Listbox.ItemText>
+                <span className={styles.ItemText}>{song.title}</span>
+                <Listbox.ReorderPreview
+                  offset="source"
+                  modifiers={[
+                    Draggable.restrictToVerticalAxis,
+                    Draggable.restrictToElement(listRef),
+                  ]}
+                />
               </Listbox.Item>
             ))}
           </Listbox.List>
-        </Listbox.Root>
-      </Listbox.ReorderProvider>
-    </div>
-  );
-}
-
-function GripIcon(props: React.ComponentProps<'svg'>) {
-  return (
-    <svg width="8" height="14" viewBox="0 0 8 14" fill="currentcolor" {...props}>
-      <circle cx="2" cy="2" r="1.25" />
-      <circle cx="6" cy="2" r="1.25" />
-      <circle cx="2" cy="7" r="1.25" />
-      <circle cx="6" cy="7" r="1.25" />
-      <circle cx="2" cy="12" r="1.25" />
-      <circle cx="6" cy="12" r="1.25" />
-    </svg>
+        </div>
+      </Listbox.Root>
+    </Listbox.ReorderProvider>
   );
 }
 
 function CheckIcon(props: React.ComponentProps<'svg'>) {
   return (
-    <svg fill="currentcolor" width="10" height="10" viewBox="0 0 10 10" {...props}>
-      <path d="M9.1603 1.12218C9.50684 1.34873 9.60427 1.81354 9.37792 2.16038L5.13603 8.66012C5.01614 8.8438 4.82192 8.96576 4.60451 8.99384C4.3871 9.02194 4.1683 8.95335 4.00574 8.80615L1.24664 6.30769C0.939709 6.02975 0.916013 5.55541 1.19372 5.24822C1.47142 4.94102 1.94536 4.91731 2.2523 5.19524L4.36085 7.10461L8.12299 1.33999C8.34934 0.993152 8.81376 0.895638 9.1603 1.12218Z" />
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      {...props}
+      style={{ display: 'block', ...props.style }}
+    >
+      <path d="m2.5 8.5 4 4 7-9" />
     </svg>
   );
 }

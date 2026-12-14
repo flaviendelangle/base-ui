@@ -8,12 +8,11 @@ import { ownerWindow } from '@base-ui/utils/owner';
 import { clamp } from '@base-ui/utils/clamp';
 import {
   containConsumerError,
-  getComposedParentElement,
   getElementScale,
   getViewportRect,
   resolveElementReference,
 } from './utils';
-import { getClosedShadowRootsByHost } from './dropTarget';
+import { getComposedParentElement } from './composedTree';
 import type { DragModifierKeys } from './utils';
 import type { DraggablePosition } from '../../draggable/DraggableProvider';
 import type {
@@ -85,8 +84,7 @@ export function restrictToElement(element: DraggableRootElementReference): Dragg
 /** Keeps the drag inside the source element's parent. */
 export const restrictToParentElement: DraggableRootModifier = (context) => {
   // The composed parent lets a direct child of a shadow root clamp to the host.
-  const closedRoots = getClosedShadowRootsByHost();
-  let parent = getComposedParentElement(context.sourceElement, closedRoots);
+  let parent = getComposedParentElement(context.sourceElement);
   while (parent) {
     const rect = parent.getBoundingClientRect();
     // A `display: contents` parent, such as the `<slot>` a draggable is assigned
@@ -99,7 +97,7 @@ export const restrictToParentElement: DraggableRootModifier = (context) => {
     ) {
       return clampPointToRect(context, rect);
     }
-    parent = getComposedParentElement(parent, closedRoots);
+    parent = getComposedParentElement(parent);
   }
   return context.point;
 };
@@ -142,6 +140,7 @@ export function compileDragModifiers(
     return null;
   }
   if (!Array.isArray(modifiers)) {
+    // `Array.isArray` doesn't narrow a `ReadonlyArray` out of the union.
     return [modifiers as DraggableRootModifier];
   }
   const list = modifiers.filter((modifier): modifier is DraggableRootModifier => Boolean(modifier));
@@ -224,7 +223,7 @@ export function applyDragModifiers(
 
 /** The slice of the synthetic preview handle `modifyDragPoint` reads. */
 interface ModifierPreviewLike {
-  getPreviewElement(): { element: HTMLElement } | null;
+  getPreviewRect(): DOMRect | null;
   getPreviewOffset(): DraggablePosition;
 }
 
@@ -309,6 +308,6 @@ export function modifyDragPoint(
     previewOffset: preview?.getPreviewOffset() ?? ZERO_OFFSET,
     keys,
     ownerWindow: ownerWindow(state.source.element),
-    getPreviewRect: () => preview?.getPreviewElement()?.element.getBoundingClientRect() ?? null,
+    getPreviewRect: () => preview?.getPreviewRect() ?? null,
   });
 }

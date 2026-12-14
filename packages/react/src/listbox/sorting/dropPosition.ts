@@ -1,6 +1,5 @@
 import type { ListboxSortingItemRecord } from './ListboxSortingContext';
-import type { ListboxReorderDropPosition } from '../reorder-provider/ListboxReorderProvider';
-import type { ListboxReorderDestination } from './useListboxSorting';
+import type { ListboxReorderDestination, ListboxReorderDropPosition } from './types';
 
 export function getListboxDropDestination(
   ordered: ListboxSortingItemRecord<unknown>[],

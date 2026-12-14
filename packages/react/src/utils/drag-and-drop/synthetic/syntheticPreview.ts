@@ -1,46 +1,80 @@
+import { isShadowRoot } from '@floating-ui/utils/dom';
+import { addEventListener } from '@base-ui/utils/addEventListener';
 import { clamp } from '@base-ui/utils/clamp';
 import { ownerDocument, ownerWindow } from '@base-ui/utils/owner';
-import { contains } from '@base-ui/utils/shadowDom';
+import { contains, getTarget } from '@base-ui/utils/shadowDom';
+import { Store } from '@base-ui/utils/store';
 import { getFiniteAnimations } from '../../getFiniteAnimations';
 import { WindowAnimationFrame } from '../../windowAnimationFrame';
 import { WindowTimeout } from '../../windowTimeout';
-import {
-  createDragPreviewElement,
-  measurePreviewAnchor,
-  measurePreviewSource,
-} from './cloneDragPreview';
-import type { DragPreviewElementHandle, PreviewAnchor } from './cloneDragPreview';
-import { copyPreviewContent, createPreviewContentContainer } from './previewContent';
-import type { PreviewContent } from './previewContent';
-import type { ResolvedDragPreview } from './pickupPreview';
 import type { DraggableInput, DraggablePosition } from '../../../draggable/DraggableProvider';
 import type {
-  DraggablePreviewOffset,
-  DraggablePreviewOffsetParameters,
-} from '../../../draggable/preview/DraggablePreview';
-import type { DraggableRootModifier } from '../../../draggable/root/DraggableRoot';
+  DraggablePositionerOffset,
+  DraggablePositionerOffsetParameters,
+} from '../../../draggable/positioner/DraggablePositioner';
+import type {
+  DraggableRootModifier,
+  DraggableRootModifiers,
+} from '../../../draggable/root/DraggableRoot';
 import type { DragModifierKeys } from '../utils';
 import { applyDragModifiers, compileDragModifiers, ZERO_OFFSET } from '../dragModifiers';
 import { getSharedSlot } from '../sharedState';
-import { setSourceSettling } from '../settlingSources';
 import { getActiveSession } from '../core/dragSession';
 import { retargetDragSource } from '../dragSource';
+import * as DraggablePositionerCssVars from '../../../draggable/positioner/DraggablePositionerCssVars';
+import * as DraggablePositionerDataAttributes from '../../../draggable/positioner/DraggablePositionerDataAttributes';
 import * as DraggablePreviewDataAttributes from '../../../draggable/preview/DraggablePreviewDataAttributes';
-import * as DraggableRootDataAttributes from '../../../draggable/root/DraggableRootDataAttributes';
-import { containConsumerError, getElementScale, NO_MODIFIER_KEYS } from '../utils';
+import * as DraggableTriggerDataAttributes from '../../../draggable/trigger/DraggableTriggerDataAttributes';
+import {
+  containConsumerError,
+  getElementScale,
+  getElementZoom,
+  getSubtreeElements,
+  NO_MODIFIER_KEYS,
+} from '../utils';
 
 /** What `getElementScale` reports for an element with no ancestor transform. */
 const DEFAULT_SCALE: DraggablePosition = { x: 1, y: 1 };
 const MIN_SETTLING_WATCHDOG_MS = 1000;
 const MAX_SETTLING_WATCHDOG_MS = 30000;
+const SETTLING_WATCHDOG_GRACE_MS = 100;
+
+/**
+ * Where a drag is, as its preview decides it:
+ * - `dragging`: from pickup until the release, or until the drag ends without one.
+ * - `settling`: after a release, while the preview runs its ending onto the source.
+ */
+export type DragPhase = 'idle' | 'dragging' | 'settling';
+
+/** A `Draggable.Root`'s drag, as its parts render it. */
+export interface RootDrag {
+  readonly phase: DragPhase;
+  /**
+   * The preview of the root's drag, or `null` when idle. Each drag has its own, so its
+   * identity tells one drag from the next.
+   */
+  readonly preview: DragPreview | null;
+}
+
+const IDLE_ROOT_DRAG: RootDrag = { phase: 'idle', preview: null };
+
+/**
+ * Where the preview publishes its `Draggable.Root`'s drag. It is also the root's identity
+ * (see `SyntheticPreviewSourceIdentity.owner`), so a drag finds its root across a node swap.
+ */
+export type RootDragStore = Store<RootDrag>;
+
+export function createRootDragStore(): RootDragStore {
+  return new Store(IDLE_ROOT_DRAG);
+}
 
 export interface SyntheticPreviewSourceIdentity {
   kind: symbol;
   previewKey: string | number | undefined;
   /** The declared payload, used to reconnect the preview after a source remounts. */
   payload: unknown;
-  /** The `Draggable.Root` instance, which keeps it across a node swap. */
-  owner?: object | undefined;
+  /** The `Draggable.Root`'s drag store. `undefined` for a source without a root. */
+  owner?: RootDragStore | undefined;
 }
 
 /**
@@ -53,7 +87,7 @@ export function getPreviewSourceIdentity(
     previewKey?: string | number | undefined;
     payload?: unknown;
   },
-  owner: object | undefined,
+  owner: RootDragStore | undefined,
 ): SyntheticPreviewSourceIdentity {
   return {
     kind: parameters.kind.id,
@@ -63,6 +97,7 @@ export function getPreviewSourceIdentity(
   };
 }
 
+/** Same kind, and the same root, payload, or `previewKey`. An undefined field never matches. */
 function isSameSource(
   left: SyntheticPreviewSourceIdentity,
   right: SyntheticPreviewSourceIdentity,
@@ -75,21 +110,24 @@ function isSameSource(
   );
 }
 
-/** A released preview still running its drop transition onto `source`. */
-interface EndingPreview {
-  identity: SyntheticPreviewSourceIdentity;
+/** A preview's drag, from pickup until it finishes. */
+interface LiveDrag {
+  readonly phase: DragPhase;
   readonly source: Element;
-  retarget(element: HTMLElement): void;
+  readonly identity: SyntheticPreviewSourceIdentity;
+  /** Hand the drag over to `element`, a node registered as the same source. */
+  retarget(element: HTMLElement, identity: SyntheticPreviewSourceIdentity): void;
   finish(): void;
 }
 
-// Previews still running their drop transition. A new pickup from the same source
-// interrupts the previous one. Shared across bundles, like the active drag state.
-const endingPreviews = getSharedSlot('dragPreview.ending', () => new Set<EndingPreview>());
+// The active drag's preview, and those still settling after a drop. Shared across
+// bundles, like the active drag state.
+const liveDrags = getSharedSlot('dragPreview.drags', () => new Set<LiveDrag>());
 
 /** Whether a transition with a duration covers `translate`. */
 function transitionsTranslate(style: CSSStyleDeclaration): boolean {
   const durations = style.transitionDuration.split(',');
+  // CSS repeats the duration list to match the property list.
   return style.transitionProperty
     .split(',')
     .some(
@@ -99,10 +137,16 @@ function transitionsTranslate(style: CSSStyleDeclaration): boolean {
     );
 }
 
-function findEndingPreview(source: Element): EndingPreview | undefined {
-  for (const entry of endingPreviews) {
-    if (entry.source === source) {
-      return entry;
+/** The engine writes these, so `[data-dragging]` rules apply before React renders. */
+function markSource(element: Element, phase: DragPhase): void {
+  element.toggleAttribute(DraggableTriggerDataAttributes.dragging, phase !== 'idle');
+  element.toggleAttribute(DraggableTriggerDataAttributes.settling, phase === 'settling');
+}
+
+function findSettlingDrag(source: Element): LiveDrag | undefined {
+  for (const drag of liveDrags) {
+    if (drag.phase === 'settling' && drag.source === source) {
+      return drag;
     }
   }
   return undefined;
@@ -110,341 +154,491 @@ function findEndingPreview(source: Element): EndingPreview | undefined {
 
 /**
  * Finish previews settling onto the source or its descendants before pickup.
- * Their state attributes affect measurement, and a child's preview would be
- * included in a parent clone.
+ * Their state attributes affect measurement.
  */
 export function finishEndingPreview(source: Element): void {
-  for (const entry of endingPreviews) {
-    if (contains(source, entry.source)) {
-      entry.finish();
+  for (const drag of liveDrags) {
+    if (drag.phase === 'settling' && contains(source, drag.source)) {
+      drag.finish();
     }
   }
 }
 
 /**
- * Finish every settling clone. Test-only, so a test that ends right after a drop
- * does not leave its clone in the document for the next one.
+ * Finish every settling preview. Test-only, so a test that ends right after a drop
+ * does not leave its preview in the document for the next one.
  */
 export function finishAllEndingPreviewsForTests(): void {
-  for (const entry of Array.from(endingPreviews)) {
-    entry.finish();
+  for (const drag of Array.from(liveDrags)) {
+    if (drag.phase === 'settling') {
+      drag.finish();
+    }
   }
 }
 
 /**
- * Point the drag in progress, or a settling clone, at a draggable that just registered
- * as the same source, such as a row a virtualizer or a cross-list move remounted.
- * Only a source whose node left the document is moved.
+ * Hand the drag in progress, or a settling preview, over to a draggable that just
+ * registered as the same source, such as a row a virtualizer or a cross-list move
+ * remounted. Only a source whose node left the document is moved.
  */
 export function retargetPreviewSource(
   element: HTMLElement,
   identity: SyntheticPreviewSourceIdentity,
 ): void {
-  const session = getActiveSession();
-  if (
-    session?.preview &&
-    !session.source.element.isConnected &&
-    isSameSource(session.preview.identity, identity)
-  ) {
-    retargetDragSource(session.source.element, element);
+  // Runs on every registration, which almost never has a drag to hand over.
+  if (liveDrags.size === 0) {
     return;
   }
-  for (const entry of endingPreviews) {
-    if (!entry.source.isConnected && isSameSource(entry.identity, identity)) {
-      entry.retarget(element);
-      return;
-    }
-  }
+  const matches = Array.from(liveDrags).filter(
+    (drag) => !drag.source.isConnected && isSameSource(drag.identity, identity),
+  );
+  // The drag in progress first, then the oldest settling preview.
+  (matches.find((drag) => drag.phase === 'dragging') ?? matches[0])?.retarget(element, identity);
 }
 
-/** How a custom preview's content is shown, set up at pickup by `attachDragPreview`. */
-export interface PreviewContentOptions {
-  /** Where the copy of the content goes. Measured at pickup. */
-  anchor: PreviewAnchor;
-  renderContent: NonNullable<ResolvedDragPreview['render']>;
-  /**
-   * Resolve the preview's offset from its first copy, once it has a size. Called again
-   * only after the content declined the preview and rendered something new.
-   */
-  resolveOffset: (element: HTMLElement) => DraggablePosition;
+/** The settings a `Draggable.Positioner` attaches with. */
+export interface PreviewAttachSettings {
+  offset: DraggablePositionerOffset | undefined;
+  modifiers: DraggableRootModifiers | undefined;
 }
-
-export type AttachedPreviewContent = PreviewContentOptions & PreviewContent;
 
 /**
- * Resolve a `DraggablePreviewOffset` into a pointer-relative offset. The default
- * `'source'` keeps the grab point, so a clone lifts off without shifting.
+ * Resolve a `DraggablePositionerOffset` into the offset from the preview's top-left
+ * corner to the pointer. The default `'source'` keeps the grab point, so the preview
+ * lifts off where the source sits.
  */
-function resolveDragPreviewOffset(
-  offset: DraggablePreviewOffset | undefined,
-  params: DraggablePreviewOffsetParameters,
+function resolveOffset(
+  offset: DraggablePositionerOffset | undefined,
+  parameters: DraggablePositionerOffsetParameters,
 ): DraggablePosition {
   if (offset === 'pointer') {
     return { x: 0, y: 0 };
   }
   if (offset === undefined || offset === 'source') {
     return {
-      x: params.input.clientX - params.sourceRect.left,
-      y: params.input.clientY - params.sourceRect.top,
+      x: parameters.input.clientX - parameters.sourceRect.left,
+      y: parameters.input.clientY - parameters.sourceRect.top,
     };
   }
   if (typeof offset === 'function') {
-    return offset(params);
+    return offset(parameters);
   }
   return offset;
 }
 
 /**
- * Build the clone or custom-content copy that follows the pointer, unless the draggable
- * opted out. Both are measured before `data-dragging` lands on the source, so a
- * `[data-dragging]` rule dims the source alone. The default `'source'` offset uses
- * `pressInput`, not `input`: distance activation commits on a later `pointermove`, so
- * the preview would otherwise shift in the gesture's direction.
+ * The element the engine moves: a `Draggable.Positioner`, or the copy it leaves when
+ * its root unmounts mid-drag. Positions are those of `content`, the
+ * `Draggable.Preview` inside it, which is the box the user sees.
  */
-function attachDragPreview(
-  preview: SyntheticPreviewHandle,
+interface PositionedPreview {
+  readonly element: HTMLElement;
+  readonly content: HTMLElement;
+  /** Whether the engine created the element and removes it. React owns the rest. */
+  readonly owned: boolean;
+  /** Where the content's top-left corner was last moved to, in viewport coordinates. */
+  readonly position: DraggablePosition | null;
+  /** Move the content's top-left corner to these viewport coordinates. */
+  setPosition(x: number, y: number): void;
+  /** Position `next` instead, keeping its top-left corner where the content's was. */
+  setContent(next: HTMLElement): void;
+  /** Re-measure the content's offset and the element's zoom, which may have changed. */
+  measure(): void;
+  /** Re-home an engine-owned copy whose parent was removed. */
+  ensureConnected(): void;
+  /**
+   * Copy the element, which leaves the document right after, with its DOM state.
+   * `restoreState` applies the scroll offsets after each insertion of `copy`.
+   */
+  freeze(): { copy: HTMLElement; restoreState: () => void };
+  destroy(): void;
+}
+
+function createPositionedPreview(
   element: HTMLElement,
-  settings: ResolvedDragPreview,
-  input: DraggableInput,
-  pressInput: DraggableInput,
-): void {
-  if (settings.disabled) {
-    return;
+  initialContent: HTMLElement,
+  sourceSize: DragPreviewSize,
+  // Restores the DOM state of a copy, which inserting it resets. Only a copy the
+  // preview owns has one.
+  restoreState?: () => void,
+): PositionedPreview {
+  const owned = restoreState !== undefined;
+  let content = initialContent;
+  // Where an owned copy goes when its parent is removed, nearest first. Shadow roots are
+  // kept, since a copy moved to their host's light DOM isn't rendered without a `<slot>`.
+  const hosts: ParentNode[] = [];
+  const doc = ownerDocument(element);
+  for (
+    let node = element.parentNode;
+    node && node !== doc;
+    node = isShadowRoot(node) ? node.host : node.parentNode
+  ) {
+    hosts.push(node);
   }
-  const anchor = measurePreviewAnchor(element, settings.container);
-  if (!anchor) {
-    return;
+  // `zoom` on the element and its ancestors scales `translate`.
+  let zoom = 1;
+  // The content's top-left corner relative to the element's, in viewport pixels.
+  let contentOffset = ZERO_OFFSET;
+  let position: DraggablePosition | null = null;
+  // The last scroll offsets inside the element, for `freeze`. A portal's node leaves the
+  // document before React detaches the element, which resets them.
+  const scrollOffsets = new Map<Element, DraggablePosition>();
+  function onScroll(event: Event) {
+    const target = getTarget(event) as HTMLElement;
+    scrollOffsets.set(target, { x: target.scrollLeft, y: target.scrollTop });
+  }
+  // Content around the preview, such as a header above it growing, moves it inside the
+  // element, which then resizes. A copy doesn't change.
+  const win = ownerWindow(element);
+  const resizeObserver =
+    !owned && typeof win.ResizeObserver === 'function' ? new win.ResizeObserver(measure) : null;
+  // A later commit can remove an ancestor of an owned copy while the pointer is still,
+  // which mutates no node the copy's own parent sees, so the whole chain is watched.
+  const mutationObserver =
+    owned && typeof win.MutationObserver === 'function'
+      ? new win.MutationObserver(ensureConnected)
+      : null;
+  for (const node of hosts) {
+    mutationObserver?.observe(node, { childList: true });
+  }
+  let removeScrollListener: (() => void) | null = null;
+  if (!owned) {
+    removeScrollListener = addEventListener(element, 'scroll', onScroll, true);
+    resizeObserver?.observe(element);
+    if (content !== element) {
+      resizeObserver?.observe(content);
+    }
   }
 
-  const isSourceOffset = settings.offset === undefined || settings.offset === 'source';
-  const resolveOffset = (container: HTMLElement) =>
-    resolveDragPreviewOffset(settings.offset, {
-      container,
-      // The untransformed box the preview is anchored on (see
-      // `measurePreviewSource`), so the clone lifts off where the source sits.
-      sourceRect: anchor.sourceRect,
-      input: isSourceOffset ? pressInput : input,
-    });
-
-  if (settings.render !== null) {
-    preview.attachContent({
-      anchor,
-      renderContent: settings.render,
-      // An offset callback needs the preview's rendered size, so every form resolves
-      // once the first copy of the content is in place.
-      resolveOffset(container) {
-        if (typeof settings.offset !== 'function') {
-          return resolveOffset(container);
-        }
-        // Consumer code. Uncontained, a throw would end the drag from inside the
-        // React commit that rendered the content.
-        return (
-          containConsumerError(
-            'Base UI: a drag preview "offset" function threw, so the preview uses the "source" offset.',
-            container,
-            () => resolveOffset(container),
-            null,
-          ) ??
-          resolveDragPreviewOffset('source', { container, sourceRect: anchor.sourceRect, input })
-        );
-      },
-    });
-    return;
+  function measure() {
+    zoom = getElementZoom(element);
+    // In the element's CSS pixels, so a preview sized with them matches the source.
+    element.style.setProperty(
+      DraggablePositionerCssVars.dragSourceWidth,
+      `${sourceSize.width / zoom}px`,
+    );
+    element.style.setProperty(
+      DraggablePositionerCssVars.dragSourceHeight,
+      `${sourceSize.height / zoom}px`,
+    );
+    if (content === element) {
+      contentOffset = ZERO_OFFSET;
+    } else {
+      const outer = element.getBoundingClientRect();
+      const inner = content.getBoundingClientRect();
+      contentOffset = { x: inner.left - outer.left, y: inner.top - outer.top };
+    }
+    writePosition();
   }
 
-  const previewElement = createDragPreviewElement(element, anchor);
-  if (!previewElement) {
-    return;
+  function ensureConnected() {
+    if (owned && !element.isConnected) {
+      (hosts.find((node) => node.isConnected) ?? doc.body ?? doc.documentElement).appendChild(
+        element,
+      );
+      restoreState?.();
+      // The new parent may differ in `zoom` and in the styles the content inherits.
+      measure();
+    }
   }
 
-  // Own the element before invoking consumer code so pickup cleanup can release it.
-  preview.setPreviewElement(previewElement);
-  preview.setPreviewOffset(resolveOffset(previewElement.element));
+  function writePosition() {
+    if (position) {
+      const x = (position.x - contentOffset.x) / zoom;
+      const y = (position.y - contentOffset.y) / zoom;
+      element.style.setProperty('translate', `${x}px ${y}px`);
+    }
+  }
+
+  const handle: PositionedPreview = {
+    element,
+    get content() {
+      return content;
+    },
+    owned,
+    get position() {
+      return position;
+    },
+    setPosition(x, y) {
+      position = { x, y };
+      writePosition();
+    },
+    setContent(next) {
+      if (content !== element) {
+        resizeObserver?.unobserve(content);
+      }
+      content = next;
+      if (content !== element) {
+        resizeObserver?.observe(content);
+      }
+      measure();
+    },
+    measure,
+    ensureConnected,
+    freeze() {
+      const copy = element.cloneNode(true) as HTMLElement;
+      return { copy, restoreState: copyLiveState(element, copy, scrollOffsets) };
+    },
+    destroy() {
+      removeScrollListener?.();
+      resizeObserver?.disconnect();
+      // Before the removal below, which it would undo.
+      mutationObserver?.disconnect();
+      if (owned) {
+        element.remove();
+      }
+    },
+  };
+  measure();
+  return handle;
 }
 
 /**
- * Build a pickup's preview and mark the source as dragged. A disabled preview gets
- * no element. The preview is undone if consumer code it runs (an `offset` function)
- * throws. See `attachDragPreview` for `input` and `pressInput`.
+ * Copy the DOM state `cloneNode` leaves out: canvas pixels, select selections and
+ * `indeterminate`. Also ungroup `<details>` so they stay open. Scroll offsets need layout,
+ * so the returned function applies them after each insertion. A node out of the document
+ * reads none, so it uses the last ones in `scrollOffsets`.
+ */
+function copyLiveState(
+  source: HTMLElement,
+  copy: HTMLElement,
+  scrollOffsets: ReadonlyMap<Element, DraggablePosition>,
+): () => void {
+  const win = ownerWindow(source);
+  const copies = getSubtreeElements(copy);
+  const scrolls: Array<[node: HTMLElement, offset: DraggablePosition]> = [];
+  getSubtreeElements(source).forEach((node, index) => {
+    const target = copies[index];
+    if (node instanceof win.HTMLCanvasElement && target instanceof win.HTMLCanvasElement) {
+      try {
+        target.getContext('2d')?.drawImage(node, 0, 0);
+      } catch {
+        // A tainted or transferred canvas can't be read. The copy stays blank.
+      }
+    } else if (node instanceof win.HTMLSelectElement && target instanceof win.HTMLSelectElement) {
+      // A controlled `value` sets the options' selectedness, not their `selected` attribute.
+      Array.from(node.options).forEach((option, optionIndex) => {
+        const copyOption = target.options[optionIndex];
+        if (copyOption) {
+          copyOption.selected = option.selected;
+        }
+      });
+    } else if (node instanceof win.HTMLInputElement && target instanceof win.HTMLInputElement) {
+      target.indeterminate = node.indeterminate;
+    } else if (target instanceof win.HTMLDetailsElement) {
+      // The copy goes in while the original is still in the page, and an open `<details>`
+      // that joins a group with another open one closes.
+      target.removeAttribute('name');
+    }
+    const offset = (!node.isConnected && scrollOffsets.get(node)) || {
+      x: node.scrollLeft,
+      y: node.scrollTop,
+    };
+    if (target instanceof win.HTMLElement && (offset.x !== 0 || offset.y !== 0)) {
+      scrolls.push([target, offset]);
+    }
+  });
+  return () => {
+    for (const [node, offset] of scrolls) {
+      // `scroll-behavior: smooth` would animate a `scrollTop` write.
+      node.style.setProperty('scroll-behavior', 'auto');
+      node.scrollLeft = offset.x;
+      node.scrollTop = offset.y;
+      node.style.removeProperty('scroll-behavior');
+    }
+  };
+}
+
+export interface DragPreviewSize {
+  width: number;
+  height: number;
+}
+
+/** The pickup state a preview resolves its offset from. */
+export interface DragPreviewPickup {
+  /** The source's bounding rect at pickup. */
+  sourceRect: DOMRect;
+  /** The source's size at pickup, without its own transform (see `measureSourceSize`). */
+  sourceSize: DragPreviewSize;
+  /** The input the drag started with. */
+  input: DraggableInput;
+  /**
+   * The input at the press. The `'source'` offset uses it rather than `input`. Distance
+   * activation commits on a later `pointermove`, so the preview would otherwise shift in
+   * the gesture's direction.
+   */
+  pressInput: DraggableInput;
+}
+
+/**
+ * Start a pickup's drag: build its preview, mark the source as dragged and publish the
+ * `dragging` phase to its root. Call it once the source is measured, since
+ * `[data-dragging]` rules can resize or hide it. The preview has no element until a
+ * `Draggable.Positioner` attaches, and a drag without one shows no preview.
  */
 export function createDragPreview(
-  source: HTMLElement,
-  identity: SyntheticPreviewSourceIdentity,
-  settings: ResolvedDragPreview,
-  input: DraggableInput,
-  pressInput: DraggableInput,
-): DragPreview {
-  const preview = createSyntheticPreview(
-    source,
-    identity,
-    compileDragModifiers(settings.modifiers),
-  );
-  try {
-    attachDragPreview(preview, source, settings, input, pressInput);
-    // After the preview is built (see `markSourceDragging`).
-    preview.markSourceDragging();
-  } catch (error) {
-    preview.end(false);
-    throw error;
-  }
-  return preview;
-}
-
-/**
- * `modifiers` are the compiled preview-level modifiers, or `null` for none. They
- * constrain where the preview is drawn, not the drag itself.
- */
-export function createSyntheticPreview(
   initialSourceElement: HTMLElement,
-  sourceIdentity: SyntheticPreviewSourceIdentity,
-  modifiers: ReadonlyArray<DraggableRootModifier> | null,
-): SyntheticPreviewHandle {
+  initialIdentity: SyntheticPreviewSourceIdentity,
+  pickup: DragPreviewPickup,
+): DragPreview {
+  // A preview still settling onto the source would clear its marks after this one sets them.
+  finishEndingPreview(initialSourceElement);
+
   // Re-pointed when a virtualizer remounts the dragged item to a new node, so the
-  // drag-state attribute follows the live element, as `Draggable.Root`'s `dragging` does.
+  // marks and the root's phase follow the live element.
   let sourceElement = initialSourceElement;
+  let identity = initialIdentity;
+  let phase: DragPhase = 'idle';
   let destroyed = false;
   let preparedForDrop = false;
   // Whether the release dropped on a target.
   let dropped = false;
-  // Whether the released preview is still running its drop transition.
-  let settling = false;
+  // Whether the drop transition started, after which the element can't be swapped.
+  let endingStarted = false;
+  // Stops the ending's frame and watchdog once settling started.
+  let stopEnding: (() => void) | null = null;
 
-  // A clone of the source, or a copy of a custom preview's content.
-  let previewElement: DragPreviewElementHandle | null = null;
-  // The content of a custom preview and how it is shown. `null` for a clone.
-  let content: AttachedPreviewContent | null = null;
-  let previewOffsetX = 0;
-  let previewOffsetY = 0;
-  let lastX = 0;
-  let lastY = 0;
-  let hasPosition = false;
-  // The proposed top-left on the first frame with the current offset, which preview
-  // axis locks and grids snap against. Reset when the offset changes (a callback
-  // offset resolving late).
+  let current: PositionedPreview | null = null;
+  // Assigned below, and read by the functions that end it.
+  let preview: DragPreview;
+  // Resolved when the first positioner attaches, from its settings.
+  let modifiers: ReadonlyArray<DraggableRootModifier> | null = null;
+  let offsetResolved = false;
+  let previewOffset = ZERO_OFFSET;
+  // The cursor from the latest `update`, or `null` before the first.
+  let lastPoint: DraggablePosition | null = null;
+  // The proposed top-left on the first frame, which preview axis locks and grids snap
+  // against.
   let initialProposed: DraggablePosition | null = null;
-  // The preview's ancestor scale, cached since `getElementScale` walks to the root, and
-  // read lazily for modifiers. It waits for a rendered preview (`getClientRects`), since
-  // transforms resolve to matrices only on rendered elements and a torn-out or
-  // `display: none` preview would cache `1`.
+  // The content's ancestor scale, read lazily for modifiers once it renders.
   let previewScale: DraggablePosition | null = null;
-  // The modifier keys of the latest positioning event, stored because
-  // `positionPreviewElement` also runs from `setPreviewOffset`, which has no event.
+  // The modifier keys of the latest positioning event, stored because a late attach
+  // positions the preview without an event.
   let lastKeys: DragModifierKeys = NO_MODIFIER_KEYS;
 
   function positionPreviewElement(): void {
-    if (!previewElement || !hasPosition) {
+    const cursor = lastPoint;
+    if (!current || cursor === null) {
       return;
     }
-    const currentPreview = previewElement;
-    const element = currentPreview.element;
-    // A virtualizer can recycle the preview's parent mid-drag.
-    currentPreview.ensureConnected();
-    let proposedX = lastX - previewOffsetX;
-    let proposedY = lastY - previewOffsetY;
+    const target = current;
+    target.ensureConnected();
+    let proposedX = cursor.x - previewOffset.x;
+    let proposedY = cursor.y - previewOffset.y;
     initialProposed ??= { x: proposedX, y: proposedY };
     if (modifiers) {
-      if (previewScale === null && element.getClientRects().length > 0) {
-        previewScale = getElementScale(element);
+      if (previewScale === null && target.content.getClientRects().length > 0) {
+        previewScale = getElementScale(target.content);
       }
       const constrained = applyDragModifiers(
         modifiers,
         { x: proposedX, y: proposedY },
         {
           initialPoint: initialProposed,
-          input: { x: lastX, y: lastY },
+          // A copy, so a modifier can't move the stored cursor.
+          input: { ...cursor },
           sourceElement,
-          sourceRect: currentPreview.anchor.sourceRect,
+          sourceRect: pickup.sourceRect,
           // These modifiers move the preview, so a step in its own units uses the
           // preview's scale, not the source's.
           scale: previewScale ?? DEFAULT_SCALE,
           // `point` is the top-left itself here, so the offset is zero.
           previewOffset: ZERO_OFFSET,
           keys: lastKeys,
-          ownerWindow: ownerWindow(element),
-          getPreviewRect: () => element.getBoundingClientRect(),
+          ownerWindow: ownerWindow(target.element),
+          getPreviewRect: () => target.content.getBoundingClientRect(),
         },
       );
-      if (destroyed || previewElement !== currentPreview) {
+      // Consumer modifiers can end the drag or swap the preview.
+      if (current !== target) {
         return;
       }
       proposedX = constrained.x;
       proposedY = constrained.y;
     }
-    currentPreview.setPosition(proposedX, proposedY);
+    target.setPosition(proposedX, proposedY);
   }
 
-  function setPreviewOffset(offset: DraggablePosition): void {
-    previewOffsetX = offset.x;
-    previewOffsetY = offset.y;
-    initialProposed = null;
-    if (!destroyed) {
-      positionPreviewElement();
+  function setAttributes(target: PositionedPreview) {
+    for (const node of new Set([target.element, target.content])) {
+      node.toggleAttribute(DraggablePositionerDataAttributes.endingStyle, endingStarted);
+      node.toggleAttribute(DraggablePositionerDataAttributes.dropped, endingStarted && dropped);
     }
   }
 
-  function removePreviewElement(): void {
-    previewElement?.destroy();
-    previewElement = null;
-    previewScale = null;
-    // The offsets described the removed box. Left set, rect modifiers such as
-    // `restrictToElement` would keep clamping against it.
-    previewOffsetX = 0;
-    previewOffsetY = 0;
+  /** Clear the root's phase, unless a newer drag of the root replaced this one. */
+  function release(owner: RootDragStore | undefined): void {
+    if (owner?.state.preview === preview) {
+      owner.setState(IDLE_ROOT_DRAG);
+    }
   }
 
-  function setPreviewElement(next: DragPreviewElementHandle): void {
-    const previous = previewElement;
-    previewElement = next;
-    previewScale = null;
-    positionPreviewElement();
-    previous?.destroy();
+  function publish(): void {
+    const owner = identity.owner;
+    if (phase === 'idle') {
+      release(owner);
+    } else if (owner && (owner.state.phase !== phase || owner.state.preview !== preview)) {
+      owner.setState({ phase, preview });
+    }
   }
 
-  /** Show a new copy of the custom content, or remove the preview when it is empty. */
-  function showContent(root: HTMLElement | null): void {
-    if (destroyed || !content) {
-      return;
-    }
-    if (root === null) {
-      removePreviewElement();
-      return;
-    }
-    const next = createDragPreviewElement(sourceElement, content.anchor, root);
-    if (!next) {
-      return;
-    }
-    if (previewElement) {
-      setPreviewElement(next);
-      return;
-    }
-    previewElement = next;
-    previewScale = null;
-    // Consumer code. A cancel from it destroys this preview.
-    const offset = content.resolveOffset(next.element);
-    if (destroyed || previewElement !== next) {
-      return;
-    }
-    setPreviewOffset(offset);
+  /**
+   * Mark the source and publish the phase to the root. Call it last in every transition,
+   * since the root's render can unmount a positioner, whose detach must see the final
+   * state or it leaves a stray copy (see `attach`).
+   */
+  function setPhase(next: DragPhase): void {
+    phase = next;
+    markSource(sourceElement, phase);
+    publish();
   }
 
-  function retargetSource(element: HTMLElement): void {
-    if ((destroyed && !settling) || element === sourceElement) {
+  const drag: LiveDrag = {
+    get phase() {
+      return phase;
+    },
+    get source() {
+      return sourceElement;
+    },
+    get identity() {
+      return identity;
+    },
+    retarget(element, nextIdentity) {
+      if (phase === 'idle' || element === sourceElement) {
+        return;
+      }
+      const previousElement = sourceElement;
+      const previousOwner = identity.owner;
+      markSource(previousElement, 'idle');
+      if (phase === 'settling') {
+        // A fresh drag from the destination can begin before this one settles.
+        // It owns that source now, so finish the older preview first.
+        findSettlingDrag(element)?.finish();
+      }
+      sourceElement = element;
+      identity = nextIdentity;
+      // Until the end sequence begins, the session's events follow the new node too.
+      if (getActiveSession()?.preview === preview) {
+        retargetDragSource(previousElement, element);
+      }
+      if (previousOwner !== identity.owner) {
+        release(previousOwner);
+      }
+      // Marks the new node, and tells the root that renders it if the drag changed roots.
+      setPhase(phase);
+    },
+    finish,
+  };
+
+  function finish(): void {
+    if (phase === 'idle') {
       return;
     }
-
-    sourceElement.removeAttribute(DraggableRootDataAttributes.dragging);
-    setSourceSettling(sourceElement, false);
-    if (settling) {
-      // A fresh drag from the destination can begin before this one settles.
-      // It owns that source now, so finish the older preview first.
-      findEndingPreview(element)?.finish();
-    }
-
-    sourceElement = element;
-    sourceElement.setAttribute(DraggableRootDataAttributes.dragging, '');
-    if (settling) {
-      setSourceSettling(sourceElement, true);
-    }
+    stopEnding?.();
+    liveDrags.delete(drag);
+    current?.destroy();
+    current = null;
+    setPhase('idle');
   }
 
   function destroy(): void {
@@ -452,145 +646,192 @@ export function createSyntheticPreview(
       return;
     }
     destroyed = true;
-    const endingPreview = previewElement;
-    previewElement = null;
 
-    // The engine owns the preview element in both modes, so it can stay mounted
-    // until the consumer's drop transition finishes.
-    if (preparedForDrop && endingPreview) {
-      const element = endingPreview.element;
-      const frame = new WindowAnimationFrame(ownerWindow(element));
-      const settlingWatchdog = new WindowTimeout(ownerWindow(element));
-      const entry: EndingPreview = {
-        identity: sourceIdentity,
-        get source() {
-          return sourceElement;
-        },
-        retarget: retargetSource,
-        finish() {
-          if (!endingPreviews.delete(entry)) {
-            return;
-          }
-          frame.cancel();
-          settlingWatchdog.clear();
-          endingPreview.destroy();
-          sourceElement.removeAttribute(DraggableRootDataAttributes.dragging);
-          setSourceSettling(sourceElement, false);
-          settling = false;
-        },
-      };
-      const cleanup = () => entry.finish();
-
-      findEndingPreview(sourceElement)?.finish();
-      settling = true;
-      endingPreviews.add(entry);
-      setSourceSettling(sourceElement, true);
-
-      // Start the ending in the next frame, before paint. The release is resolved by
-      // then, so `[data-dropped]` lands with `[data-ending-style]`, and drop
-      // handlers' state updates are committed, so the source is in its final slot.
-      frame.request(() => {
-        endingPreview.ensureConnected();
-        // Commit the position the drag left the preview at, so an ending transition
-        // animates only what changes from here.
-        const style = ownerWindow(element).getComputedStyle(element);
-        void style.translate;
-        element.setAttribute(DraggablePreviewDataAttributes.endingStyle, '');
-        if (dropped) {
-          element.setAttribute(DraggablePreviewDataAttributes.dropped, '');
-        }
-        endingPreview.prepareForDrop();
-        // Move to the source only under a `translate` transition, so an ending fade
-        // without one runs where the preview was released. Also stay put when the
-        // source is gone or renders no box while the preview does (a
-        // `[data-dragging] { display: none }` rule), since it would measure as a zero
-        // rect at the viewport corner.
-        if (
-          transitionsTranslate(style) &&
-          sourceElement.isConnected &&
-          (sourceElement.getClientRects().length > 0 || element.getClientRects().length === 0)
-        ) {
-          const { sourceRect: destination } = measurePreviewSource(sourceElement);
-          endingPreview.setPosition(destination.left, destination.top);
-        }
-
-        const animations =
-          globalThis.BASE_UI_ANIMATIONS_DISABLED || !element.getAnimations
-            ? []
-            : getFiniteAnimations(element);
-        if (animations.length === 0) {
-          cleanup();
-          return;
-        }
-        const longestAnimationMs = animations.reduce((longest, animation) => {
-          const endTime = animation.effect?.getComputedTiming?.().endTime;
-          return typeof endTime === 'number' && Number.isFinite(endTime)
-            ? Math.max(longest, endTime)
-            : longest;
-        }, 0);
-        settlingWatchdog.start(
-          clamp(longestAnimationMs + 100, MIN_SETTLING_WATCHDOG_MS, MAX_SETTLING_WATCHDOG_MS),
-          cleanup,
-        );
-        Promise.allSettled(animations.map((animation) => animation.finished)).then(cleanup);
-      });
+    // On a drop, the preview stays mounted until the consumer's drop transition
+    // finishes. React keeps rendering the positioner while the source settles.
+    if (!preparedForDrop || !current) {
+      finish();
       return;
     }
+    const win = ownerWindow(current.element);
+    const frame = new WindowAnimationFrame(win);
+    const settlingWatchdog = new WindowTimeout(win);
+    stopEnding = () => {
+      frame.cancel();
+      settlingWatchdog.clear();
+    };
 
-    endingPreview?.destroy();
-    sourceElement.removeAttribute(DraggableRootDataAttributes.dragging);
+    // One preview settles onto a source at a time.
+    findSettlingDrag(sourceElement)?.finish();
+    setPhase('settling');
+
+    // Start the ending in the next frame, before paint. The release is resolved by
+    // then, so `[data-dropped]` lands with `[data-ending-style]`, and drop
+    // handlers' state updates are committed, so the source is in its final slot.
+    frame.request(() => {
+      const target = current;
+      if (!target) {
+        finish();
+        return;
+      }
+      endingStarted = true;
+      target.ensureConnected();
+      const element = target.element;
+      // Commit the position the drag left the preview at, so an ending transition
+      // animates only what changes from here.
+      const style = win.getComputedStyle(element);
+      void style.translate;
+      setAttributes(target);
+      // Move to the source only under a `translate` transition, so an ending fade
+      // without one runs where the preview was released. Also stay put when the source
+      // is gone, or renders no box while the preview does, as under a
+      // `[data-dragging] { display: none }` rule. It would measure as a zero rect at the
+      // viewport corner.
+      if (
+        transitionsTranslate(style) &&
+        sourceElement.isConnected &&
+        (sourceElement.getClientRects().length > 0 || element.getClientRects().length === 0)
+      ) {
+        const destination = sourceElement.getBoundingClientRect();
+        target.measure();
+        target.setPosition(destination.left, destination.top);
+      }
+
+      const animations =
+        globalThis.BASE_UI_ANIMATIONS_DISABLED || !element.getAnimations
+          ? []
+          : getFiniteAnimations(element, { subtree: true });
+      if (animations.length === 0) {
+        finish();
+        return;
+      }
+      const longestAnimationMs = animations.reduce((longest, animation) => {
+        const endTime = animation.effect?.getComputedTiming?.().endTime;
+        return typeof endTime === 'number' && Number.isFinite(endTime)
+          ? Math.max(longest, endTime)
+          : longest;
+      }, 0);
+      // A paused animation's `finished` never settles.
+      settlingWatchdog.start(
+        clamp(
+          longestAnimationMs + SETTLING_WATCHDOG_GRACE_MS,
+          MIN_SETTLING_WATCHDOG_MS,
+          MAX_SETTLING_WATCHDOG_MS,
+        ),
+        finish,
+      );
+      Promise.allSettled(animations.map((animation) => animation.finished)).then(finish);
+    });
   }
 
-  return {
+  /** Swap in `next`, positioned where the previous element was. */
+  function adopt(next: PositionedPreview): void {
+    const previous = current;
+    current = next;
+    previewScale = null;
+    setAttributes(next);
+    positionPreviewElement();
+    if (previous !== next) {
+      previous?.destroy();
+    }
+  }
+
+  preview = {
     update(clientX: number, clientY: number, keys: DragModifierKeys = NO_MODIFIER_KEYS): void {
       if (destroyed) {
         return;
       }
-      lastX = clientX;
-      lastY = clientY;
+      lastPoint = { x: clientX, y: clientY };
       lastKeys = keys;
-      hasPosition = true;
       positionPreviewElement();
     },
-    setPreviewElement,
-    attachContent(options: PreviewContentOptions): void {
-      const parent = options.anchor.hosts[0];
-      content = {
-        ...options,
-        container: createPreviewContentContainer(ownerDocument(sourceElement), parent),
-        parent,
-        copy: null,
+    attach(element, content, settings) {
+      if (phase === 'idle' || endingStarted) {
+        // Too late to show it. Hidden until it detaches, so it doesn't show at the
+        // viewport's corner.
+        element.style.setProperty('visibility', 'hidden');
+        return () => element.style.removeProperty('visibility');
+      }
+      // Created first, since it sets the size variables an offset function may read.
+      const attached = createPositionedPreview(element, content ?? element, pickup.sourceSize);
+      if (!offsetResolved) {
+        offsetResolved = true;
+        modifiers = compileDragModifiers(settings.modifiers);
+        const isSourceOffset = settings.offset === undefined || settings.offset === 'source';
+        const parameters: DraggablePositionerOffsetParameters = {
+          element: content ?? element,
+          sourceRect: pickup.sourceRect,
+          input: isSourceOffset ? pickup.pressInput : pickup.input,
+        };
+        // Consumer code. Uncontained, a throw would end the drag from inside the React
+        // commit that rendered the positioner.
+        previewOffset =
+          containConsumerError(
+            'Base UI: a drag preview "offset" function threw, so the preview uses the "source" offset.',
+            element,
+            () => resolveOffset(settings.offset, parameters),
+            null,
+          ) ?? resolveOffset('source', { ...parameters, input: pickup.pressInput });
+      }
+      adopt(attached);
+      return () => {
+        if (current !== attached || phase === 'idle') {
+          return;
+        }
+        // The root unmounted mid-drag, as when a virtualizer scrolls the source away or a
+        // drop moves it to another list. Keep a copy in place until a remounted root
+        // attaches again or the preview settles. React removes the original right after.
+        attached.destroy();
+        const parent = element.parentNode;
+        if (!parent) {
+          current = null;
+          return;
+        }
+        const { copy, restoreState } = attached.freeze();
+        parent.insertBefore(copy, element.nextSibling);
+        restoreState();
+        const copyContent =
+          attached.content === element
+            ? copy
+            : (copy.querySelector<HTMLElement>(`[${DraggablePreviewDataAttributes.dragPreview}]`) ??
+              copy);
+        const frozen = createPositionedPreview(copy, copyContent, pickup.sourceSize, restoreState);
+        if (attached.position) {
+          // Rehoming repositions it from there, before the pointer moves again.
+          frozen.setPosition(attached.position.x, attached.position.y);
+        }
+        current = frozen;
+        // The copy's parent may be removed with the original, such as a portal's node.
+        queueMicrotask(() => {
+          if (current === frozen) {
+            frozen.ensureConnected();
+          }
+        });
       };
     },
-    getContent(): AttachedPreviewContent | null {
-      return content;
-    },
-    syncContent(): void {
-      if (destroyed || !content) {
+    setContent(element, content) {
+      if (current?.element !== element || current.owned) {
         return;
       }
-      if (content.update) {
-        content.update();
-      } else if (!content.copy) {
-        // The content is copied once. Later renders reach the preview only through
-        // `Draggable.updatePreview()`.
-        content.copy = copyPreviewContent(content);
-        showContent(content.copy.root);
+      current.setContent(content ?? element);
+      previewScale = null;
+      setAttributes(current);
+      if (!endingStarted) {
+        // Preview modifiers contain the new content's box.
+        positionPreviewElement();
       }
     },
-    markSourceDragging(): void {
-      finishEndingPreview(sourceElement);
-      sourceElement.setAttribute(DraggableRootDataAttributes.dragging, '');
+    getSourceElement() {
+      return sourceElement;
     },
-    identity: sourceIdentity,
-    showContent,
-    retargetSource,
-    setPreviewOffset,
-    getPreviewElement(): DragPreviewElementHandle | null {
-      return previewElement;
+    getPreviewElement(): HTMLElement | null {
+      return current?.element ?? null;
+    },
+    getPreviewRect(): DOMRect | null {
+      return current?.content.getBoundingClientRect() ?? null;
     },
     getPreviewOffset(): DraggablePosition {
-      return { x: previewOffsetX, y: previewOffsetY };
+      return previewOffset;
     },
     end(drop: boolean): void {
       if (destroyed) {
@@ -598,12 +839,11 @@ export function createSyntheticPreview(
       }
       if (drop) {
         preparedForDrop = true;
-        // A preview without an element (custom content that never rendered) has
-        // nothing to settle. It is destroyed at session end instead, so
-        // `[data-dragging]` rules still apply while drop handlers measure against
-        // the layout under the pointer.
+        // A preview without an element, because none is declared or it hasn't rendered,
+        // has nothing to settle. It is destroyed at session end instead, so `[data-dragging]`
+        // rules still apply while drop handlers measure against the layout under the pointer.
         const session = getActiveSession();
-        if (previewElement === null && session !== null) {
+        if (current === null && session !== null) {
           void session.onEnd(destroy);
           return;
         }
@@ -614,36 +854,39 @@ export function createSyntheticPreview(
       dropped = true;
     },
   };
+  liveDrags.add(drag);
+  setPhase('dragging');
+  return preview;
 }
 
-/** The built drag preview, as the sensor, session and React layer use it. */
+/** The drag preview, as the sensor, session and React layer use it. */
 export interface DragPreview {
-  /** The source it was picked up from (see `retargetPreviewSource`). */
-  readonly identity: SyntheticPreviewSourceIdentity;
   /** `keys` are the modifier keys of the event behind this position, for preview modifiers. */
   update(clientX: number, clientY: number, keys?: DragModifierKeys): void;
-  /** Follow the drag source to a fresh node when a virtualizer remounts it mid-drag. */
-  retargetSource(element: HTMLElement): void;
-  getPreviewElement(): DragPreviewElementHandle | null;
   /**
-   * Adopt a preview, positioned before the previous one is destroyed.
-   * `Draggable.updatePreview()` replaces a clone through it.
+   * Show `element`, a `Draggable.Positioner`, as the preview, and move it with the
+   * pointer. `content` is the `Draggable.Preview` inside it, or `null` to position the
+   * element itself. The first attach resolves the offset and modifiers from `settings`.
+   * Returns the detach, which leaves a copy in place while the drag still needs one.
+   * Once the ending started, `element` is hidden instead, until it detaches.
    */
-  setPreviewElement(preview: DragPreviewElementHandle): void;
+  attach(
+    element: HTMLElement,
+    content: HTMLElement | null,
+    settings: PreviewAttachSettings,
+  ): () => void;
   /**
-   * Show a new copy of the custom content, or remove the preview when `root` is
-   * `null`. `Draggable.updatePreview()` shows an updated copy through it.
+   * Position `content` inside an attached `element` from now on, as when the
+   * `Draggable.Preview` renders a new element. Keeps the offset and modifiers.
    */
-  showContent(root: HTMLElement | null): void;
-  /** The offset from the preview's top-left to the cursor. */
+  setContent(element: HTMLElement, content: HTMLElement | null): void;
+  getSourceElement(): HTMLElement;
+  /** The element the engine moves, which hit-testing skips, or `null` without one. */
+  getPreviewElement(): HTMLElement | null;
+  /** The visible preview's rect, which rect modifiers contain, or `null` without one. */
+  getPreviewRect(): DOMRect | null;
+  /** The offset from the visible preview's top-left corner to the cursor. */
   getPreviewOffset(): DraggablePosition;
-  /**
-   * The custom preview's content, or `null` for a clone. The React layer renders it
-   * into `container`, and the copy is built once it has.
-   */
-  getContent(): AttachedPreviewContent | null;
-  /** Copy the content after its first commit, or run its pending update. */
-  syncContent(): void;
   /**
    * End the preview. On a drop it stays mounted while its ending transition settles
    * onto the source. Otherwise, such as on a cancel, it is removed at once.
@@ -651,27 +894,4 @@ export interface DragPreview {
   end(drop: boolean): void;
   /** Mark the ending preview as dropped on a target, for `[data-dropped]` styles. */
   markDropped(): void;
-}
-
-/**
- * The steps `createDragPreview` builds a preview with. They are this module's
- * internal seam, which its tests drive with a stand-in element.
- */
-export interface SyntheticPreviewHandle extends DragPreview {
-  /**
-   * Show a custom preview's content. Until its first copy, the drag has no preview
-   * element.
-   */
-  attachContent(options: PreviewContentOptions): void;
-  /**
-   * Set the offset from the preview's top-left to the cursor. Called at pickup, or
-   * once the first copy of custom content has a size.
-   */
-  setPreviewOffset(offset: DraggablePosition): void;
-  /**
-   * Mark the source as being dragged. Called once the preview exists, so a
-   * `[data-dragging]` rule that resizes or hides the source can't corrupt the
-   * measurement the preview was built from.
-   */
-  markSourceDragging(): void;
 }

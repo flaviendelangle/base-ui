@@ -18,13 +18,14 @@
 - Fieldset - ([Outline](#fieldset), [Contents](./fieldset/page.mdx))
 - Form - ([Outline](#form), [Contents](./form/page.mdx))
 - Input - ([Outline](#input), [Contents](./input/page.mdx))
-- Listbox [New] - ([Outline](#listbox), [Contents](./listbox/page.mdx))
+- Listbox [Preview] - ([Outline](#listbox), [Contents](./listbox/page.mdx))
 - Menu - ([Outline](#menu), [Contents](./menu/page.mdx))
 - Menubar - ([Outline](#menubar), [Contents](./menubar/page.mdx))
 - Meter - ([Outline](#meter), [Contents](./meter/page.mdx))
 - Navigation Menu - ([Outline](#navigation-menu), [Contents](./navigation-menu/page.mdx))
 - Number Field - ([Outline](#number-field), [Contents](./number-field/page.mdx))
 - OTP Field - ([Outline](#otp-field), [Contents](./otp-field/page.mdx))
+- Password Field [Preview] - ([Outline](#password-field), [Contents](./password-field/page.mdx))
 - Popover - ([Outline](#popover), [Contents](./popover/page.mdx))
 - Preview Card - ([Outline](#preview-card), [Contents](./preview-card/page.mdx))
 - Progress - ([Outline](#progress), [Contents](./progress/page.mdx))
@@ -98,11 +99,10 @@ A dialog that requires a user response to proceed.
 - Sections:
   - Anatomy
   - Examples
-    - Open from a menu
-    - Close confirmation
     - Detached triggers
     - Multiple triggers
     - Controlled mode with multiple triggers
+    - Open from a menu
   - API reference
     - Root
     - Trigger
@@ -168,8 +168,6 @@ An input that suggests options as you type.
     - Fuzzy matching
     - Limit results
     - Auto highlight
-    - Command palette
-    - Grid layout
     - Virtualized
       - Memoizing items
   - API reference
@@ -221,11 +219,11 @@ An input that suggests options as you type.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Autocomplete - Positioner
     - Props: align, alignOffset, anchor, arrowPadding, className, collisionAvoidance, collisionBoundary, collisionPadding, disableAnchorTracking, positionMethod, render, side, sideOffset, sticky, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-open, data-side
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-instant, data-open, data-side
     - CSS Variables: --anchor-height, --anchor-width, --available-height, --available-width, --transform-origin
   - Autocomplete - Popup
     - Props: className, finalFocus, initialFocus, render, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-ending-style, data-open, data-side, data-starting-style
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-ending-style, data-instant, data-open, data-side, data-starting-style
   - Autocomplete - Arrow
     - Props: className, render, style
     - Data Attributes: data-align, data-closed, data-open, data-side, data-uncentered
@@ -334,7 +332,6 @@ An easily stylable checkbox component.
   - Examples
     - Labeling a checkbox
     - Rendering as a native button
-    - Form integration
   - API reference
     - Root
     - Indicator
@@ -366,7 +363,6 @@ Provides shared state to a series of checkboxes.
   - Examples
     - Labeling a checkbox group
     - Rendering as a native button
-    - Form integration
     - Parent checkbox
     - Nested parent checkbox
   - API reference
@@ -403,7 +399,7 @@ A collapsible panel controlled by a button.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Collapsible - Trigger
     - Props: className, nativeButton, render, style
-    - Data Attributes: data-panel-open
+    - Data Attributes: data-disabled, data-panel-open
   - Collapsible - Panel
     - Props: className, hiddenUntilFound, keepMounted, render, style
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
@@ -432,16 +428,13 @@ An input combined with a list of predefined items to select.
     - Value selection with IDs
     - Multiple select
       - Keeping the filter after selection
-    - Input inside popup
     - Grouped
     - Async search (single)
     - Async search (multiple)
-    - Creatable
     - Virtualized
       - Memoizing items
   - API reference
     - Root
-    - Label
     - Value
     - Icon
     - Input
@@ -494,11 +487,11 @@ An input combined with a list of predefined items to select.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Combobox - Positioner
     - Props: align, alignOffset, anchor, arrowPadding, className, collisionAvoidance, collisionBoundary, collisionPadding, disableAnchorTracking, positionMethod, render, side, sideOffset, sticky, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-open, data-side
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-instant, data-open, data-side
     - CSS Variables: --anchor-height, --anchor-width, --available-height, --available-width, --transform-origin
   - Combobox - Popup
     - Props: className, finalFocus, initialFocus, render, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-ending-style, data-open, data-side, data-starting-style
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-empty, data-ending-style, data-instant, data-open, data-side, data-starting-style
   - Combobox - Arrow
     - Props: className, render, style
     - Data Attributes: data-align, data-closed, data-open, data-side, data-uncentered
@@ -530,7 +523,7 @@ An input combined with a list of predefined items to select.
     - Props: className, nativeButton, render, style
   - Combobox - ItemIndicator
     - Props: children, className, keepMounted, render, style
-    - Data Attributes: data-ending-style, data-starting-style
+    - Data Attributes: data-ending-style, data-selected, data-starting-style
   - Combobox - createItems
     - Parameters: data, options
   - Combobox - InputGroup
@@ -559,7 +552,6 @@ A menu that appears at the pointer on right click or long press.
   - Usage guidelines
   - Anatomy
   - Examples
-    - Using with Menu
     - Nested menu
   - API reference
     - Root
@@ -594,11 +586,11 @@ A menu that appears at the pointer on right click or long press.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Context Menu - Positioner
     - Props: align, alignOffset, anchor, arrowPadding, className, collisionAvoidance, collisionBoundary, collisionPadding, disableAnchorTracking, render, side, sideOffset, sticky, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-open, data-side
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-nested, data-open, data-side
     - CSS Variables: --anchor-height, --anchor-width, --available-height, --available-width, --positioner-height, --positioner-width, --transform-origin
   - Context Menu - Popup
     - Props: children, className, finalFocus, render, style
-    - Data Attributes: data-align, data-closed, data-ending-style, data-instant, data-open, data-side, data-starting-style
+    - Data Attributes: data-align, data-closed, data-ending-style, data-instant, data-nested, data-open, data-side, data-starting-style
   - Context Menu - Arrow
     - Props: className, render, style
     - Data Attributes: data-align, data-closed, data-open, data-side, data-uncentered
@@ -619,18 +611,19 @@ A menu that appears at the pointer on right click or long press.
     - Data Attributes: data-disabled, data-highlighted, data-popup-open
   - Context Menu - RadioGroup
     - Props: children, className, defaultValue, disabled, onValueChange, render, style, value
+    - Data Attributes: data-disabled
   - Context Menu - RadioItem
     - Props: className, closeOnClick, disabled, label, nativeButton, onClick, render, style, value
     - Data Attributes: data-checked, data-disabled, data-highlighted, data-unchecked
   - Context Menu - RadioItemIndicator
     - Props: className, keepMounted, render, style
-    - Data Attributes: data-checked, data-disabled, data-ending-style, data-starting-style, data-unchecked
+    - Data Attributes: data-checked, data-disabled, data-ending-style, data-highlighted, data-starting-style, data-unchecked
   - Context Menu - CheckboxItem
     - Props: checked, className, closeOnClick, defaultChecked, disabled, label, nativeButton, onCheckedChange, onClick, render, style
     - Data Attributes: data-checked, data-disabled, data-highlighted, data-unchecked
   - Context Menu - CheckboxItemIndicator
     - Props: className, keepMounted, render, style
-    - Data Attributes: data-checked, data-disabled, data-ending-style, data-starting-style, data-unchecked
+    - Data Attributes: data-checked, data-disabled, data-ending-style, data-highlighted, data-starting-style, data-unchecked
   - Context Menu - LinkItem
     - Props: className, closeOnClick, label, render, style
     - Data Attributes: data-highlighted
@@ -654,9 +647,7 @@ A popup that opens on top of the entire page.
   - Anatomy
   - Examples
     - State
-    - Open from a menu
     - Nested dialogs
-    - Close confirmation
     - Custom focus management
     - Outside scroll dialog
     - Inside scroll dialog
@@ -664,6 +655,7 @@ A popup that opens on top of the entire page.
     - Detached triggers
     - Multiple triggers
     - Controlled mode with multiple triggers
+    - Open from a menu
   - API reference
     - Root
     - Trigger
@@ -729,10 +721,7 @@ A panel that slides in from the edge of the screen.
     - Virtual keyboard aware
     - Indent effect
     - Non-modal
-    - Mobile navigation
     - Swipe to open
-    - Close confirmation
-    - Action sheet with separate destructive action
     - Detached triggers
     - Stacking and animations
   - API reference
@@ -929,44 +918,51 @@ An always-visible list for selecting one or more options.
 
 <summary>Outline</summary>
 
-- Keywords: React Listbox Component, Listbox, Option List, Multi Select, Drag and Drop List, Reorderable List, Accessible Listbox, Lazy Loading List, Headless React Components, Base UI
+- Keywords: React Listbox Component, Listbox, Option List, Multi Select, Drag and Drop List, Reorderable List, Accessible Listbox, Headless React Components, Base UI
 - Sections:
   - Usage guidelines
   - Anatomy
   - Examples
-    - Selection modes
-    - Lazy loading
+    - Labeling a listbox
+    - Typed wrapper component
+    - Multiple selection
+    - Opt-in multiple selection
+    - Items
+    - Custom data
+    - Grouped
+    - Virtualized
     - Reordering
-    - Pointer reordering
-    - Live reordering
-    - Reordering within groups
-    - Moving between groups
-    - Drop positions
-    - Preview and drag options
-    - Drag and drop outside the list
-      - Move tracks between lists
-      - Drag to and from other elements
-    - Custom keyboard shortcuts
+      - Keyboard reordering
+      - Pointer reordering
+      - Live reordering
+      - Moving between groups
+      - Custom drop positions
+      - Reorder handle and preview
+    - Drag and drop
+      - Reading the dragged items
+      - Moving between lists
+      - External drag sources and targets
+  - Keyboard interactions
   - API reference
     - KeyboardReorderProvider
     - ReorderProvider
     - Root
     - Label
     - List
-    - ReorderPreview
     - Item
-    - Item external drop target
-    - ItemText
+    - ItemExternalDropTarget
     - ItemIndicator
-    - ReorderHandle
     - Group
     - GroupLabel
-    - LoadingTrigger
+    - ReorderHandle
+    - ReorderPreview
+  - createItems
+  - getDraggedItems
 - Exports:
   - Listbox - Root
-    - Props: actionsRef, children, defaultValue, disabled, highlightItemOnHover, id, inputRef, isItemEqualToValue, itemToStringLabel, itemToStringValue, loading, loopFocus, name, onHighlightChange, onLoadMore, onValueChange, orientation, required, selectionMode, value
+    - Props: children, defaultValue, disabled, highlightItemOnHover, items, multiple, onItemHighlighted, onValueChange, orientation, value
   - Listbox - List
-    - Props: className, render, style
+    - Props: children, className, render, style
     - Data Attributes: data-disabled, data-orientation
   - Listbox - Item
     - Props: children, className, disabled, draggableProps, label, nativeButton, render, style, value
@@ -977,27 +973,31 @@ An always-visible list for selecting one or more options.
     - Props: className, render, style
   - Listbox - Label
     - Props: className, render, style
-  - Listbox - ItemText
-    - Props: className, render, style
   - Listbox - ItemIndicator
     - Props: children, className, keepMounted, render, style
+    - Data Attributes: data-ending-style, data-selected, data-starting-style
+  - Listbox - createItems
+    - Parameters: data
+  - Listbox - getDraggedItems
+    - Parameters: source
   - Listbox - ItemExternalDropTarget
     - Props: accept, canDrop, children, className, disabled, draggableProps, dropDisabled, getDropPosition, label, nativeButton, onDraggableDrop, onDropPositionChange, render, style, value
     - Data Attributes: data-disabled, data-drag-over, data-dragging, data-drop-position, data-highlighted, data-moving, data-selected, data-settling
   - Listbox - KeyboardReorderProvider
     - Props: canMoveItems, children, disabled, getAnnouncement, isItemReorderable, onItemsReorder
-  - Listbox - LoadingTrigger
-    - Props: className, keepMounted, render, style
   - Listbox - ReorderHandle
     - Props: className, render, style
     - Data Attributes: data-disabled
   - Listbox - ReorderPreview
-    - Props: children, className, container, disabled, modifiers, offset, render, style
+    - Props: children, className, container, modifiers, offset, render, style
     - Data Attributes: data-drag-preview, data-dropped, data-ending-style
     - CSS Variables: --drag-source-height, --drag-source-width
   - Listbox - ReorderProvider
     - Props: canMoveItems, children, disabled, getAnnouncement, getDropPosition, isItemReorderable, kind, onDropPositionChange, onItemsReorder, onReorderEnd, reorderOn
-- Types: Listbox.Group.Props, Listbox.Group.State, Listbox.GroupLabel.Props, Listbox.GroupLabel.State, Listbox.Item.DraggableProps, Listbox.Item.Props, Listbox.Item.State, Listbox.ItemExternalDropTarget.DropContext, Listbox.ItemExternalDropTarget.DropEventDetails, Listbox.ItemExternalDropTarget.DropEventReason, Listbox.ItemExternalDropTarget.DropPositionChangeEventDetails, Listbox.ItemExternalDropTarget.DropPositionChangeEventReason, Listbox.ItemExternalDropTarget.PositionContext, Listbox.ItemExternalDropTarget.Props, Listbox.ItemExternalDropTarget.State, Listbox.ItemIndicator.Props, Listbox.ItemIndicator.State, Listbox.ItemText.Props, Listbox.ItemText.State, Listbox.KeyboardReorderProvider.Props, Listbox.Label.Props, Listbox.Label.State, Listbox.List.Props, Listbox.List.State, Listbox.LoadingTrigger.Props, Listbox.LoadingTrigger.State, Listbox.ReorderHandle.Props, Listbox.ReorderHandle.State, Listbox.ReorderPreview.Props, Listbox.ReorderPreview.RenderParameters, Listbox.ReorderPreview.State, Listbox.ReorderProvider.DragPayload, Listbox.ReorderProvider.DropPositionChangeEventDetails, Listbox.ReorderProvider.DropPositionChangeEventReason, Listbox.ReorderProvider.PositionContext, Listbox.ReorderProvider.Props, Listbox.ReorderProvider.ReorderEndEventDetails, Listbox.ReorderProvider.ReorderEndEventReason, Listbox.ReorderProvider.ReorderOutcome, Listbox.Root.Actions, Listbox.Root.ChangeEventDetails, Listbox.Root.ChangeEventReason, Listbox.Root.Props, Listbox.Root.State
+  - ListboxItemCollection
+  - ListboxItemsBuilder
+  - ListboxItemsMetadataBuilder
+- Types: ListboxPreview.Group.Props, ListboxPreview.Group.State, ListboxPreview.GroupLabel.Props, ListboxPreview.GroupLabel.State, ListboxPreview.Item.DraggableProps, ListboxPreview.Item.Props, ListboxPreview.Item.State, ListboxPreview.ItemExternalDropTarget.DropContext, ListboxPreview.ItemExternalDropTarget.DropEventDetails, ListboxPreview.ItemExternalDropTarget.DropEventReason, ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventDetails, ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventReason, ListboxPreview.ItemExternalDropTarget.PositionContext, ListboxPreview.ItemExternalDropTarget.Props, ListboxPreview.ItemExternalDropTarget.State, ListboxPreview.ItemIndicator.Props, ListboxPreview.ItemIndicator.State, ListboxPreview.KeyboardReorderProvider.Props, ListboxPreview.KeyboardReorderProvider.State, ListboxPreview.Label.Props, ListboxPreview.Label.State, ListboxPreview.List.Props, ListboxPreview.List.State, ListboxPreview.ReorderHandle.Props, ListboxPreview.ReorderHandle.State, ListboxPreview.ReorderPreview.Props, ListboxPreview.ReorderPreview.State, ListboxPreview.ReorderProvider.DragPayload, ListboxPreview.ReorderProvider.DropPositionChangeEventDetails, ListboxPreview.ReorderProvider.DropPositionChangeEventReason, ListboxPreview.ReorderProvider.PositionContext, ListboxPreview.ReorderProvider.Props, ListboxPreview.ReorderProvider.ReorderEndEventDetails, ListboxPreview.ReorderProvider.ReorderEndEventReason, ListboxPreview.ReorderProvider.ReorderOutcome, ListboxPreview.ReorderProvider.State, ListboxPreview.Root.ChangeEventDetails, ListboxPreview.Root.ChangeEventReason, ListboxPreview.Root.HighlightEventDetails, ListboxPreview.Root.HighlightEventReason, ListboxPreview.Root.Props, ListboxPreview.Root.State
 
 </details>
 
@@ -1022,7 +1022,6 @@ A list of actions in a dropdown, enhanced with keyboard navigation.
     - Group labels
     - Nested menu
     - Navigate to another page
-    - Open a dialog
     - Detached triggers
     - Multiple triggers
     - Controlled mode with multiple triggers
@@ -1087,11 +1086,11 @@ A list of actions in a dropdown, enhanced with keyboard navigation.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Menu - Positioner
     - Props: align, alignOffset, anchor, arrowPadding, className, collisionAvoidance, collisionBoundary, collisionPadding, disableAnchorTracking, positionMethod, render, side, sideOffset, sticky, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-open, data-side
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-nested, data-open, data-side
     - CSS Variables: --anchor-height, --anchor-width, --available-height, --available-width, --positioner-height, --positioner-width, --transform-origin
   - Menu - Popup
     - Props: children, className, finalFocus, render, style
-    - Data Attributes: data-align, data-closed, data-ending-style, data-instant, data-open, data-side, data-starting-style
+    - Data Attributes: data-align, data-closed, data-ending-style, data-instant, data-nested, data-open, data-side, data-starting-style
   - Menu - Arrow
     - Props: className, render, style
     - Data Attributes: data-align, data-closed, data-open, data-side, data-uncentered
@@ -1118,18 +1117,19 @@ A list of actions in a dropdown, enhanced with keyboard navigation.
     - Data Attributes: data-disabled, data-highlighted, data-popup-open
   - Menu - RadioGroup
     - Props: children, className, defaultValue, disabled, onValueChange, render, style, value
+    - Data Attributes: data-disabled
   - Menu - RadioItem
     - Props: className, closeOnClick, disabled, label, nativeButton, onClick, render, style, value
     - Data Attributes: data-checked, data-disabled, data-highlighted, data-unchecked
   - Menu - RadioItemIndicator
     - Props: className, keepMounted, render, style
-    - Data Attributes: data-checked, data-disabled, data-ending-style, data-starting-style, data-unchecked
+    - Data Attributes: data-checked, data-disabled, data-ending-style, data-highlighted, data-starting-style, data-unchecked
   - Menu - CheckboxItem
     - Props: checked, className, closeOnClick, defaultChecked, disabled, label, nativeButton, onCheckedChange, onClick, render, style
     - Data Attributes: data-checked, data-disabled, data-highlighted, data-unchecked
   - Menu - CheckboxItemIndicator
     - Props: className, keepMounted, render, style
-    - Data Attributes: data-checked, data-disabled, data-ending-style, data-starting-style, data-unchecked
+    - Data Attributes: data-checked, data-disabled, data-ending-style, data-highlighted, data-starting-style, data-unchecked
   - Menu - createHandle
   - Menu - FilterProvider
     - Props: autoHighlight, children, defaultValue, filter, locale, onValueChange, value
@@ -1337,10 +1337,9 @@ A one-time password input composed of individual character slots.
   - Anatomy
   - Examples
     - Labeling an OTP field
-    - Form integration
+    - Submitting on completion
     - Alphanumeric verification codes
     - Grouped layouts
-    - Placeholder hints
     - Custom normalization
     - Masked entry
   - API reference
@@ -1362,6 +1361,48 @@ A one-time password input composed of individual character slots.
 </details>
 
 [Read more](./otp-field/page.mdx)
+
+## Password Field
+
+A password input with a button to reveal or hide its value.
+
+<details>
+
+<summary>Outline</summary>
+
+- Keywords: React Password Field, Password Input, Show Password Toggle, Reveal Password, Password Visibility Toggle, Accessible Password Input, Headless React Components, Base UI
+- Sections:
+  - Usage guidelines
+  - Anatomy
+  - Examples
+    - Animate icon path
+    - Animate between icons
+  - API reference
+    - Root
+    - Group
+    - Input
+    - Toggle
+    - ToggleIndicator
+- Exports:
+  - Password Field - Root
+    - Props: children, defaultRevealed, disabled, id, onRevealedChange, revealed
+  - Password Field - Input
+    - Props: autoComplete, className, defaultValue, id, onValueChange, render, style, value
+    - Data Attributes: data-dirty, data-disabled, data-filled, data-focused, data-invalid, data-revealed, data-touched, data-valid
+  - Password Field - Toggle
+    - Props: className, disabled, nativeButton, render, style
+    - Data Attributes: data-disabled, data-revealed
+  - Password Field - ToggleIndicator
+    - Props: className, match, render, style
+    - Data Attributes: data-disabled, data-ending-style, data-revealed, data-starting-style
+  - Password Field - Group
+    - Props: className, render, style
+    - Data Attributes: data-dirty, data-disabled, data-filled, data-focused, data-invalid, data-revealed, data-touched, data-valid
+- Types: PasswordFieldPreview.Group.Props, PasswordFieldPreview.Group.State, PasswordFieldPreview.Input.ChangeEventDetails, PasswordFieldPreview.Input.ChangeEventReason, PasswordFieldPreview.Input.Props, PasswordFieldPreview.Input.State, PasswordFieldPreview.Root.ChangeEventDetails, PasswordFieldPreview.Root.ChangeEventReason, PasswordFieldPreview.Root.Props, PasswordFieldPreview.Root.State, PasswordFieldPreview.Toggle.Props, PasswordFieldPreview.Toggle.State, PasswordFieldPreview.ToggleIndicator.Props, PasswordFieldPreview.ToggleIndicator.State
+
+</details>
+
+[Read more](./password-field/page.mdx)
 
 ## Popover
 
@@ -1553,7 +1594,6 @@ Provides shared state to a series of radio buttons.
   - Examples
     - Labeling a radio group
     - Rendering as a native button
-    - Form integration
   - API reference
     - RadioGroup
     - Root
@@ -1584,11 +1624,11 @@ A native scroll container with custom scrollbars.
 
 - Keywords: React Scroll Area, Custom Scrollbars, Custom Scroll, Scrollbar, Styled Scrollbar, Virtual Scroll, Scroll Area Component, Overflow Container, Scrollable Region, Scrollable Content, Overflow Scroll, Gradient Scroll Fade, Scrollable Container, Headless React Components, Base UI
 - Sections:
+  - Usage guidelines
   - Anatomy
   - Examples
     - Both scrollbars
     - Gradient scroll fade
-    - Combining with Tabs
   - API reference
     - Root
     - Viewport
@@ -1631,7 +1671,7 @@ A common form component for choosing a predefined value in a dropdown menu.
 
 <summary>Outline</summary>
 
-- Keywords: React Select Component, Dropdown Select, Select Box, Select Menu, Picker, Listbox, Choice Selector, Option List, Dropdown Menu, Combo Box, Multi Select React, Multiselect, Object Value Select, Single Select, Keyboard Navigation Select, Listbox Role, Accessible Select, Align Item with Trigger, Headless React Components, Base UI
+- Keywords: React Select Component, Dropdown Select, Select Box, Select Menu, Picker, Listbox, Choice Selector, Option List, Dropdown Menu, Combo Box, Multi Select React, Multiselect, Object Value Select, Filterable Select, Searchable Select, Single Select, Keyboard Navigation Select, Listbox Role, Accessible Select, Align Item with Trigger, Headless React Components, Base UI
 - Sections:
   - Usage guidelines
   - Anatomy
@@ -1644,7 +1684,14 @@ A common form component for choosing a predefined value in a dropdown menu.
     - Multiple selection
     - Object values
     - Grouped
+    - Filtering [Preview]
+      - Matching items
+      - Selected values
+      - Controlling the query
+      - Highlighting
+      - Focus and keyboard
   - API reference
+    - FilterProvider [Preview]
     - Root
     - Label
     - Trigger
@@ -1654,6 +1701,9 @@ A common form component for choosing a predefined value in a dropdown menu.
     - Portal
     - Positioner
     - Popup
+    - Input
+    - Clear
+    - Empty
     - List
     - Arrow
     - Item
@@ -1664,18 +1714,25 @@ A common form component for choosing a predefined value in a dropdown menu.
     - ScrollUpArrow
     - ScrollDownArrow
     - Separator
+  - useFilter
 - Exports:
   - Select - Root
-    - Props: actionsRef, autoComplete, children, defaultOpen, defaultValue, disabled, form, highlightItemOnHover, id, inputRef, isItemEqualToValue, itemToStringLabel, itemToStringValue, items, modal, multiple, name, onOpenChange, onOpenChangeComplete, onValueChange, open, readOnly, required, value
+    - Props: actionsRef, autoComplete, children, defaultOpen, defaultValue, disabled, form, highlightItemOnHover, id, inputRef, isItemEqualToValue, itemToStringLabel, itemToStringValue, items, modal, multiple, name, onItemHighlighted, onOpenChange, onOpenChangeComplete, onValueChange, open, readOnly, required, value
   - Select - Trigger
     - Props: children, className, disabled, nativeButton, render, style
     - Data Attributes: data-dirty, data-disabled, data-filled, data-focused, data-invalid, data-placeholder, data-popup-open, data-popup-side, data-pressed, data-readonly, data-required, data-touched, data-valid
   - Select - Value
     - Props: children, className, placeholder, render, style
     - Data Attributes: data-placeholder
+  - Select - Input
+    - Props: className, render, style
+    - Data Attributes: data-highlighted
   - Select - Icon
     - Props: className, render, style
     - Data Attributes: data-popup-open
+  - Select - Clear
+    - Props: className, disabled, nativeButton, render, style
+    - Data Attributes: data-disabled
   - Select - List
     - Props: className, render, style
   - Select - Portal
@@ -1685,11 +1742,11 @@ A common form component for choosing a predefined value in a dropdown menu.
     - Data Attributes: data-closed, data-ending-style, data-open, data-starting-style
   - Select - Positioner
     - Props: align, alignItemWithTrigger, alignOffset, anchor, arrowPadding, className, collisionAvoidance, collisionBoundary, collisionPadding, disableAnchorTracking, positionMethod, render, side, sideOffset, sticky, style
-    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-open, data-side
+    - Data Attributes: data-align, data-anchor-hidden, data-closed, data-instant, data-open, data-side
     - CSS Variables: --anchor-height, --anchor-width, --available-height, --available-width, --transform-origin
   - Select - Popup
     - Props: children, className, finalFocus, render, style
-    - Data Attributes: data-align, data-closed, data-ending-style, data-open, data-side, data-starting-style
+    - Data Attributes: data-align, data-closed, data-ending-style, data-instant, data-open, data-side, data-starting-style
   - Select - Arrow
     - Props: className, render, style
     - Data Attributes: data-align, data-closed, data-open, data-side, data-uncentered
@@ -1705,18 +1762,24 @@ A common form component for choosing a predefined value in a dropdown menu.
     - Data Attributes: data-orientation
   - Select - Label
     - Props: className, render, style
+  - Select - Empty
+    - Props: className, render, style
   - Select - ItemText
     - Props: className, render, style
   - Select - ItemIndicator
     - Props: children, className, keepMounted, render, style
-    - Data Attributes: data-ending-style, data-starting-style
+    - Data Attributes: data-ending-style, data-selected, data-starting-style
   - Select - ScrollUpArrow
     - Props: className, keepMounted, render, style
     - Data Attributes: data-direction, data-ending-style, data-side, data-starting-style, data-visible
   - Select - ScrollDownArrow
     - Props: className, keepMounted, render, style
     - Data Attributes: data-direction, data-ending-style, data-side, data-starting-style, data-visible
-- Types: Select.Arrow.Props, Select.Arrow.State, Select.Backdrop.Props, Select.Backdrop.State, Select.Group.Props, Select.Group.State, Select.GroupLabel.Props, Select.GroupLabel.State, Select.Icon.Props, Select.Icon.State, Select.Item.Props, Select.Item.State, Select.ItemIndicator.Props, Select.ItemIndicator.State, Select.ItemText.Props, Select.ItemText.State, Select.Label.Props, Select.Label.State, Select.List.Props, Select.List.State, Select.Popup.Props, Select.Popup.State, Select.Portal.Props, Select.Portal.State, Select.Positioner.Props, Select.Positioner.State, Select.Root.Actions, Select.Root.ChangeEventDetails, Select.Root.ChangeEventReason, Select.Root.OpenChangeEventDetails, Select.Root.Props, Select.Root.State, Select.ScrollDownArrow.Props, Select.ScrollDownArrow.State, Select.ScrollUpArrow.Props, Select.ScrollUpArrow.State, Select.Separator.Props, Select.Separator.State, Select.Trigger.Props, Select.Trigger.State, Select.Value.Props, Select.Value.State
+  - Select - FilterProvider
+    - Props: autoHighlight, children, defaultValue, filter, locale, onValueChange, value
+  - Select - useFilter
+    - Parameters: options
+- Types: Select.Arrow.Props, Select.Arrow.State, Select.Backdrop.Props, Select.Backdrop.State, Select.Clear.Props, Select.Clear.State, Select.Empty.Props, Select.Empty.State, Select.FilterProvider.ChangeEventDetails, Select.FilterProvider.ChangeEventReason, Select.FilterProvider.Props, Select.FilterProvider.State, Select.Group.Props, Select.Group.State, Select.GroupLabel.Props, Select.GroupLabel.State, Select.Icon.Props, Select.Icon.State, Select.Input.Props, Select.Input.State, Select.Item.Props, Select.Item.State, Select.ItemIndicator.Props, Select.ItemIndicator.State, Select.ItemText.Props, Select.ItemText.State, Select.Label.Props, Select.Label.State, Select.List.Props, Select.List.State, Select.Popup.Props, Select.Popup.State, Select.Portal.Props, Select.Portal.State, Select.Positioner.Props, Select.Positioner.State, Select.Root.Actions, Select.Root.ChangeEventDetails, Select.Root.ChangeEventReason, Select.Root.HighlightEventDetails, Select.Root.HighlightEventReason, Select.Root.OpenChangeEventDetails, Select.Root.Props, Select.Root.State, Select.ScrollDownArrow.Props, Select.ScrollDownArrow.State, Select.ScrollUpArrow.Props, Select.ScrollUpArrow.State, Select.Separator.Props, Select.Separator.State, Select.Trigger.Props, Select.Trigger.State, Select.Value.Props, Select.Value.State
 
 </details>
 
@@ -1763,7 +1826,6 @@ An easily stylable range input.
     - Marks
     - Thumb alignment
     - Vertical
-    - Form integration
   - API reference
     - Root
     - Label
@@ -1814,7 +1876,6 @@ A control that indicates whether a setting is on or off.
   - Examples
     - Labeling a switch
     - Rendering as a native button
-    - Form integration
   - API reference
     - Root
     - Thumb
@@ -2016,9 +2077,7 @@ A container for grouping a set of buttons and controls.
   - Usage guidelines
   - Anatomy
   - Examples
-    - Using with Menu
-    - Using with Tooltip
-    - Using with NumberField
+    - Using with other components
   - API reference
     - Root
     - Button

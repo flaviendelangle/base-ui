@@ -4,7 +4,7 @@ import { expect, vi, describe, it } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@mui/internal-test-utils';
 import { createRenderer } from '#test-utils';
 import { Draggable } from '@base-ui/react/draggable';
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 import {
   cancel,
   dragEnter,
@@ -51,7 +51,7 @@ function GroupedFixture({
         }
       }}
     >
-      <Listbox.Root selectionMode="multiple" defaultValue={selected}>
+      <Listbox.Root multiple defaultValue={selected}>
         <Listbox.List>
           {['one', 'two'].map((groupId) => (
             <Listbox.Group key={groupId} id={groupId} data-testid={groupId}>
@@ -78,7 +78,7 @@ describe('<Listbox.ReorderProvider />', () => {
     draggableProps,
     ...props
   }: Partial<Listbox.ReorderProvider.Props<string>> & {
-    preview?: Listbox.ReorderPreview.Props<string>;
+    preview?: React.ReactNode;
     draggableProps?: Listbox.Item.Props['draggableProps'];
   }) {
     const [items, setItems] = React.useState(['a', 'b', 'c', 'd']);
@@ -92,12 +92,12 @@ describe('<Listbox.ReorderProvider />', () => {
           }
         }}
       >
-        <Listbox.Root selectionMode="multiple" defaultValue={['a', 'b']}>
+        <Listbox.Root multiple defaultValue={['a', 'b']}>
           <Listbox.List>
             {items.map((value) => (
               <Listbox.Item key={value} value={value} draggableProps={draggableProps}>
                 {value}
-                {preview && <Listbox.ReorderPreview {...preview} />}
+                {preview}
               </Listbox.Item>
             ))}
           </Listbox.List>
@@ -316,8 +316,10 @@ describe('<Listbox.ReorderProvider />', () => {
         groupId: null,
         source: expect.objectContaining({
           element: screen.getByRole('option', { name: 'a' }),
-          payload: expect.objectContaining({ collectionId: expect.any(Object), items: ['a', 'b'] }),
+          payload: expect.objectContaining({ collectionId: expect.any(Object) }),
         }),
+        itemIds: [expect.any(String), expect.any(String)],
+        items: ['a', 'b'],
       }),
     );
     // The row is 100px tall from y = 300.
@@ -428,9 +430,11 @@ describe('<Listbox.ReorderProvider />', () => {
   it('renders a selected-item count in a custom preview', async () => {
     await render(
       <Fixture
-        preview={{
-          children: ({ items }) => <span data-testid="preview">{items.length} items</span>,
-        }}
+        preview={
+          <Listbox.ReorderPreview>
+            {({ items }) => <span data-testid="preview">{items.length} items</span>}
+          </Listbox.ReorderPreview>
+        }
       />,
     );
     setItemRects();
@@ -438,7 +442,11 @@ describe('<Listbox.ReorderProvider />', () => {
     expect(screen.getByTestId('preview')).toHaveTextContent('2 items');
     cancel();
   });
-  it('shows drag state in a custom preview through Draggable.updatePreview()', async () => {
+  it('shows drag data updates in a custom preview', async () => {
+    function DragData() {
+      const source = Draggable.useActiveDrag();
+      return <span data-testid="preview">{String(source?.dragData ?? 'start')}</span>;
+    }
     await render(
       <Fixture
         draggableProps={{
@@ -446,14 +454,13 @@ describe('<Listbox.ReorderProvider />', () => {
             eventDetails.source.updateDragData(
               Math.round(eventDetails.location.current.input.clientY),
             );
-            Draggable.updatePreview();
           },
         }}
-        preview={{
-          children: (parameters) => (
-            <span data-testid="preview">{String(parameters.source.dragData ?? 'start')}</span>
-          ),
-        }}
+        preview={
+          <Listbox.ReorderPreview>
+            <DragData />
+          </Listbox.ReorderPreview>
+        }
       />,
     );
     setItemRects();
@@ -468,19 +475,8 @@ describe('<Listbox.ReorderProvider />', () => {
     expect(screen.getByTestId('preview')).toHaveTextContent('60');
     cancel();
   });
-  it('hides the preview without disabling sorting', async () => {
-    const preview = vi.fn(() => <span>Preview</span>);
-    await render(<Fixture preview={{ disabled: true, children: preview }} />);
-    setItemRects();
-    const a = screen.getByRole('option', { name: 'a' });
-    await lift(a, { clientY: 25 });
-    expect(preview).not.toHaveBeenCalled();
-    expect(a).toHaveAttribute('data-dragging');
-    cancel();
-  });
   describe('preview key', () => {
-    const transferKind =
-      Draggable.createKind<Listbox.ReorderProvider.DragPayload<string>>('transfer');
+    const transferKind = Draggable.createKind<Listbox.ReorderProvider.DragPayload>('transfer');
     function TransferFixture({
       previewKey,
     }: {
@@ -502,6 +498,7 @@ describe('<Listbox.ReorderProvider />', () => {
                     draggableProps={draggableProps('left', value)}
                   >
                     {value}
+                    <Listbox.ReorderPreview />
                   </Listbox.Item>
                 ))}
               </Listbox.List>
@@ -517,7 +514,7 @@ describe('<Listbox.ReorderProvider />', () => {
                     accept={transferKind}
                     draggableProps={draggableProps('right', value)}
                     onDraggableDrop={({ source, destination }) => {
-                      const moved = source.payload.items;
+                      const moved: string[] = Listbox.getDraggedItems(source).items;
                       setLeft((current) => current.filter((item) => !moved.includes(item)));
                       setRight((current) => [
                         ...current.slice(0, destination.index),
@@ -527,6 +524,7 @@ describe('<Listbox.ReorderProvider />', () => {
                     }}
                   >
                     {value}
+                    <Listbox.ReorderPreview />
                   </Listbox.ItemExternalDropTarget>
                 ))}
               </Listbox.List>
@@ -587,6 +585,32 @@ describe('<Listbox.ReorderProvider />', () => {
     expect(a).toHaveAttribute('data-dragging');
     cancel();
   });
+  it('marks the handle of an item that isItemReorderable rejects as disabled', async () => {
+    await render(
+      <Listbox.ReorderProvider
+        onItemsReorder={() => {}}
+        isItemReorderable={(value) => value !== 'locked'}
+      >
+        <Listbox.Root>
+          <Listbox.List>
+            {['free', 'locked'].map((value) => (
+              <Listbox.Item key={value} value={value}>
+                {value}
+                <Listbox.ReorderHandle data-testid={`handle-${value}`} />
+              </Listbox.Item>
+            ))}
+          </Listbox.List>
+        </Listbox.Root>
+      </Listbox.ReorderProvider>,
+    );
+
+    expect(screen.getByTestId('handle-locked')).toHaveAttribute('data-disabled');
+    expect(screen.getByTestId('handle-free')).not.toHaveAttribute('data-disabled');
+    setItemRects();
+    await lift(screen.getByTestId('handle-locked'), { clientY: 125, expectNoDrag: true });
+    expect(screen.getByRole('option', { name: 'locked' })).not.toHaveAttribute('data-dragging');
+  });
+
   it('reports a canceled drop proposal as canceled', async () => {
     const onReorderEnd = vi.fn();
     await render(
@@ -685,23 +709,18 @@ describe('<Listbox.ReorderProvider />', () => {
     await flushRaf();
     expect(values()).toEqual(['new', 'a', 'b', 'c']);
   });
-  it('preserves current models and additions without resurrecting deleted items on rollback', async () => {
-    type Item = { id: string; label: string };
-    let updateItems: React.Dispatch<React.SetStateAction<Item[]>>;
+  it('preserves additions without resurrecting deleted items on rollback', async () => {
+    let updateItems: React.Dispatch<React.SetStateAction<string[]>>;
     function UpdatingList() {
-      const [items, setItems] = React.useState<Item[]>([
-        { id: 'a', label: 'A' },
-        { id: 'b', label: 'B' },
-        { id: 'c', label: 'C' },
-      ]);
+      const [items, setItems] = React.useState(['a', 'b', 'c']);
       updateItems = setItems;
       return (
         <Listbox.ReorderProvider reorderOn="move" onItemsReorder={setItems}>
-          <Listbox.Root isItemEqualToValue={(a: Item, b: Item) => a.id === b.id}>
+          <Listbox.Root>
             <Listbox.List>
-              {items.map((item) => (
-                <Listbox.Item key={item.id} value={item}>
-                  {item.label}
+              {items.map((value) => (
+                <Listbox.Item key={value} value={value}>
+                  {value}
                 </Listbox.Item>
               ))}
             </Listbox.List>
@@ -711,19 +730,13 @@ describe('<Listbox.ReorderProvider />', () => {
     }
     await render(<UpdatingList />);
     setItemRects();
-    await lift(screen.getByRole('option', { name: 'A' }), { clientY: 25 });
-    await dragEnter(screen.getByRole('option', { name: 'C' }), { clientY: 275 });
-    expect(values()).toEqual(['B', 'C', 'A']);
-    await act(async () =>
-      updateItems([
-        { id: 'new', label: 'New' },
-        { id: 'c', label: 'C' },
-        { id: 'a', label: 'Edited A' },
-      ]),
-    );
+    await lift(screen.getByRole('option', { name: 'a' }), { clientY: 25 });
+    await dragEnter(screen.getByRole('option', { name: 'c' }), { clientY: 275 });
+    expect(values()).toEqual(['b', 'c', 'a']);
+    await act(async () => updateItems(['new', 'c', 'a']));
     cancel();
     await flushRaf();
-    expect(values()).toEqual(['New', 'Edited A', 'C']);
+    expect(values()).toEqual(['new', 'a', 'c']);
   });
 
   it('does not overwrite an external reorder when canceling a live move', async () => {
@@ -768,14 +781,15 @@ describe('<Listbox.ReorderProvider />', () => {
     expect(screen.getByRole('option', { name: 'a' })).toHaveFocus();
   });
   it('does not report the drag preview as the highlighted option', async () => {
-    const onHighlightChange = vi.fn();
+    const onItemHighlighted = vi.fn();
     await render(
       <Listbox.ReorderProvider onItemsReorder={() => {}}>
-        <Listbox.Root onHighlightChange={onHighlightChange}>
+        <Listbox.Root onItemHighlighted={onItemHighlighted}>
           <Listbox.List>
             <Listbox.Group id="one">
               <Listbox.Item value="a">
                 a<Listbox.ReorderHandle data-testid="handle" />
+                <Listbox.ReorderPreview />
               </Listbox.Item>
             </Listbox.Group>
             <Listbox.Group id="two">
@@ -789,15 +803,12 @@ describe('<Listbox.ReorderProvider />', () => {
     await act(async () => screen.getByRole('option', { name: 'a' }).focus());
     fireEvent.keyDown(screen.getByRole('option', { name: 'a' }), { key: 'ArrowDown' });
     await flushRaf();
-    expect(onHighlightChange).toHaveBeenLastCalledWith(
-      'b',
-      screen.getByRole('option', { name: 'b' }),
-    );
-    onHighlightChange.mockClear();
+    expect(onItemHighlighted).toHaveBeenLastCalledWith('b', expect.objectContaining({ index: 1 }));
+    onItemHighlighted.mockClear();
     // The preview of `a` goes at the end of the first group, before `b` in tree order.
     await lift(screen.getByTestId('handle'), { clientY: 25 });
     expect(document.querySelector('[data-drag-preview]')).not.toBe(null);
-    expect(onHighlightChange).not.toHaveBeenCalled();
+    expect(onItemHighlighted).not.toHaveBeenCalled();
     cancel();
   });
   it.each([{ selected: [] }, { selected: ['a', 'b'] }])(
@@ -917,13 +928,13 @@ describe('<Listbox.ReorderProvider />', () => {
     try {
       await act(async () => update());
       await flushRaf();
-      const scans = query.mock.calls.filter(([selector]) => selector === '[role="option"]');
+      const scans = query.mock.calls.filter(([selector]) => selector.startsWith('[role="option"]'));
       expect(scans.length).toBeGreaterThan(0);
       expect(scans.length).toBeLessThanOrEqual(3);
       query.mockClear();
       await dragEnter(screen.getByRole('option', { name: '1' }), { clientY: 175 });
-      const collisionScans = query.mock.calls.filter(
-        ([selector]) => selector === '[role="option"]',
+      const collisionScans = query.mock.calls.filter(([selector]) =>
+        selector.startsWith('[role="option"]'),
       );
       // Collision eligibility must not scan the collection once for each of the 40 targets.
       expect(collisionScans.length).toBeLessThan(20);

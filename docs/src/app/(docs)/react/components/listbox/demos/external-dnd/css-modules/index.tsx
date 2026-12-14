@@ -1,118 +1,114 @@
 'use client';
 import * as React from 'react';
-import { Listbox } from '@base-ui/react/listbox';
 import { Draggable } from '@base-ui/react/draggable';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 import styles from './index.module.css';
 
-const tracks = [
-  { title: 'Bohemian Rhapsody', artist: 'Queen', value: 'bohemian-rhapsody' },
-  { title: 'Billie Jean', artist: 'Michael Jackson', value: 'billie-jean' },
-  { title: 'Hotel California', artist: 'Eagles', value: 'hotel-california' },
-  { title: 'Superstition', artist: 'Stevie Wonder', value: 'superstition' },
-  { title: 'Dancing Queen', artist: 'ABBA', value: 'dancing-queen' },
+interface Song {
+  title: string;
+}
+
+const songs: Song[] = [
+  { title: 'Bohemian Rhapsody' },
+  { title: 'Billie Jean' },
+  { title: 'Hotel California' },
+  { title: 'Superstition' },
+  { title: 'Dancing Queen' },
 ];
 
-const queueKind =
-  Draggable.createKind<Listbox.ReorderProvider.DragPayload<string>>('demo/queue-track');
-const paletteKind = Draggable.createKind<string>('demo/library-track');
+const librarySongKind = Draggable.createKind<Song>('demo/library-song');
+const queueKind = Draggable.createKind<Listbox.ReorderProvider.DragPayload>('demo/queue-song');
 
 export default function ExampleListboxExternalDnd() {
-  const [items, setItems] = React.useState(tracks.slice(0, 2));
-  const [archived, setArchived] = React.useState<string[]>([]);
-  const available = tracks.filter((track) => !items.some((item) => item.value === track.value));
-  function addTrack(value: string, index: number) {
-    setItems((current) => {
-      const track = tracks.find((item) => item.value === value);
-      if (!track || current.some((item) => item.value === value)) {
-        return current;
-      }
-      return [...current.slice(0, index), track, ...current.slice(index)];
-    });
+  const [queue, setQueue] = React.useState(songs.slice(0, 2));
+  const [archived, setArchived] = React.useState<Song[]>([]);
+  const library = songs.filter((song) => !queue.includes(song) && !archived.includes(song));
+
+  function addSong(song: Song, index: number) {
+    setQueue((current) =>
+      current.includes(song)
+        ? current
+        : [...current.slice(0, index), song, ...current.slice(index)],
+    );
   }
+
   return (
     <Draggable.Provider>
       <div className={styles.Layout}>
-        <div className={styles.Field}>
-          <span className={styles.Label}>Library</span>
-          {available.map((track) => (
-            <Draggable.Root
-              key={track.value}
-              kind={paletteKind}
-              payload={track.value}
-              aria-label={track.title}
-              className={styles.External}
-            >
-              {track.title}
+        <div className={styles.Panel}>
+          <div className={styles.Header}>
+            <span className={styles.Label}>Library</span>
+          </div>
+          {library.map((song) => (
+            <Draggable.Root key={song.title} kind={librarySongKind} payload={song}>
+              <Draggable.Trigger aria-label={song.title} className={styles.Source}>
+                {song.title}
+              </Draggable.Trigger>
+              <Draggable.Portal>
+                <Draggable.Positioner offset="pointer">
+                  <Draggable.Preview className={styles.Preview}>{song.title}</Draggable.Preview>
+                </Draggable.Positioner>
+              </Draggable.Portal>
             </Draggable.Root>
           ))}
         </div>
-        <div className={styles.Field}>
-          <Listbox.ReorderProvider
-            kind={queueKind}
-            onItemsReorder={(order: string[]) => {
-              setItems((current) =>
-                order.map((value) => current.find((track) => track.value === value)!),
-              );
-            }}
-          >
-            <Listbox.Root>
-              <Listbox.Label className={styles.Label}>Queue</Listbox.Label>
+        <Listbox.ReorderProvider kind={queueKind} onItemsReorder={setQueue}>
+          <Listbox.Root multiple>
+            <div className={styles.Panel}>
+              <div className={styles.Header}>
+                <Listbox.Label className={styles.Label}>Queue</Listbox.Label>
+              </div>
               <Listbox.List
                 className={styles.List}
-                style={{ minHeight: 48 }}
                 render={
                   <Draggable.Target
-                    accept={paletteKind}
-                    canDrop={() => items.length === 0}
-                    onDraggableDrop={(eventDetails) => addTrack(eventDetails.source.payload, 0)}
+                    accept={librarySongKind}
+                    // The items handle drops on themselves. The list only accepts drops when it's empty.
+                    canDrop={() => queue.length === 0}
+                    onDraggableDrop={(eventDetails) => addSong(eventDetails.source.payload, 0)}
                   />
                 }
               >
-                {items.map(({ title, artist, value }) => (
+                {queue.map((song) => (
                   <Listbox.ItemExternalDropTarget
-                    accept={paletteKind}
+                    key={song.title}
+                    value={song}
+                    accept={librarySongKind}
                     onDraggableDrop={(eventDetails) =>
-                      addTrack(eventDetails.source.payload, eventDetails.destination.index)
+                      addSong(eventDetails.source.payload, eventDetails.destination.index)
                     }
-                    key={value}
-                    value={value}
                     className={styles.Item}
                   >
-                    <Listbox.ReorderHandle aria-label="Drag track" className={styles.DragHandle}>
-                      <GripIcon />
-                    </Listbox.ReorderHandle>
                     <Listbox.ItemIndicator className={styles.ItemIndicator}>
-                      <CheckIcon className={styles.ItemIndicatorIcon} />
+                      <CheckIcon />
                     </Listbox.ItemIndicator>
-                    <Listbox.ItemText className={styles.ItemText}>
-                      <span className={styles.ItemTitle}>{title}</span>
-                      <span className={styles.ItemArtist}>{artist}</span>
-                    </Listbox.ItemText>
+                    <span className={styles.ItemText}>{song.title}</span>
+                    <Listbox.ReorderPreview offset="pointer" className={styles.Preview}>
+                      {({ items }) => items.map((item: Song) => item.title).join(', ')}
+                    </Listbox.ReorderPreview>
                   </Listbox.ItemExternalDropTarget>
                 ))}
               </Listbox.List>
-            </Listbox.Root>
-          </Listbox.ReorderProvider>
-        </div>
-        <div className={styles.Field}>
-          <span className={styles.Label}>Archive</span>
+            </div>
+          </Listbox.Root>
+        </Listbox.ReorderProvider>
+        <div className={styles.Panel}>
+          <div className={styles.Header}>
+            <span className={styles.Label}>Archive</span>
+          </div>
           <Draggable.Target
             accept={queueKind}
-            aria-label="Archive tracks"
-            className={styles.External}
+            aria-label="Archive songs"
+            className={styles.Archive}
             onDraggableDrop={(eventDetails) => {
-              setArchived((current) => [
-                ...current,
-                ...eventDetails.source.payload.items.map(
-                  (value) => tracks.find((track) => track.value === value)!.title,
-                ),
-              ]);
-              setItems((current) =>
-                current.filter((track) => !eventDetails.source.payload.items.includes(track.value)),
-              );
+              const { items } = Listbox.getDraggedItems<Song>(eventDetails.source);
+              setArchived((current) => [...current, ...items]);
+              setQueue((current) => current.filter((song) => !items.includes(song)));
             }}
           >
-            {archived.length ? archived.join(', ') : 'Drop tracks here'}
+            {archived.length > 0
+              ? archived.map((song) => song.title).join(', ')
+              : 'Drop songs here'}
           </Draggable.Target>
         </div>
       </div>
@@ -120,23 +116,18 @@ export default function ExampleListboxExternalDnd() {
   );
 }
 
-function GripIcon(props: React.ComponentProps<'svg'>) {
-  return (
-    <svg width="8" height="14" viewBox="0 0 8 14" fill="currentcolor" {...props}>
-      <circle cx="2" cy="2" r="1.25" />
-      <circle cx="6" cy="2" r="1.25" />
-      <circle cx="2" cy="7" r="1.25" />
-      <circle cx="6" cy="7" r="1.25" />
-      <circle cx="2" cy="12" r="1.25" />
-      <circle cx="6" cy="12" r="1.25" />
-    </svg>
-  );
-}
-
 function CheckIcon(props: React.ComponentProps<'svg'>) {
   return (
-    <svg fill="currentcolor" width="10" height="10" viewBox="0 0 10 10" {...props}>
-      <path d="M9.1603 1.12218C9.50684 1.34873 9.60427 1.81354 9.37792 2.16038L5.13603 8.66012C5.01614 8.8438 4.82192 8.96576 4.60451 8.99384C4.3871 9.02194 4.1683 8.95335 4.00574 8.80615L1.24664 6.30769C0.939709 6.02975 0.916013 5.55541 1.19372 5.24822C1.47142 4.94102 1.94536 4.91731 2.2523 5.19524L4.36085 7.10461L8.12299 1.33999C8.34934 0.993152 8.81376 0.895638 9.1603 1.12218Z" />
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      {...props}
+      style={{ display: 'block', ...props.style }}
+    >
+      <path d="m2.5 8.5 4 4 7-9" />
     </svg>
   );
 }

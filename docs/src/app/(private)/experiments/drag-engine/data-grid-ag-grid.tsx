@@ -167,20 +167,24 @@ const ColumnHeader = React.memo(function ColumnHeader({
         // The axis lock also pins the hit test to the header row, so headers keep
         // matching wherever the pointer is over the grid.
         modifiers={Draggable.restrictToHorizontalAxis}
-        className={styles.headerCellInner}
       >
-        <Grip className={styles.headerGrip} />
-        {column.label}
-        {/* Replaces the default clone of the header cell. Renders at the `Draggable.Provider`. */}
-        <Draggable.Preview
-          className={clsx(theme.tokens, styles.preview)}
-          // A small chip just off the pointer.
-          offset={{ x: 12, y: 8 }}
-          // Keep the preview inside the grid, like AG Grid.
-          modifiers={Draggable.restrictToElement(boundaryRef)}
-        >
+        <Draggable.Trigger className={styles.headerCellInner}>
+          <Grip className={styles.headerGrip} />
           {column.label}
-        </Draggable.Preview>
+        </Draggable.Trigger>
+        {/* A chip instead of a copy of the header cell. */}
+        <Draggable.Portal>
+          <Draggable.Positioner
+            // A small chip just off the pointer.
+            offset={{ x: 12, y: 8 }}
+            // Keep the preview inside the grid, like AG Grid.
+            modifiers={Draggable.restrictToElement(boundaryRef)}
+          >
+            <Draggable.Preview className={clsx(theme.tokens, styles.preview)}>
+              {column.label}
+            </Draggable.Preview>
+          </Draggable.Positioner>
+        </Draggable.Portal>
       </Draggable.Root>
       <Menu.Root>
         <Menu.Trigger
@@ -230,29 +234,33 @@ const GridRow = React.memo(function GridRow({
         collisionElement={getCollisionElement}
         payload={row.id}
         modifiers={Draggable.restrictToVerticalAxis}
-        className={styles.rowInner}
       >
-        <Draggable.Preview
-          className={clsx(theme.tokens, styles.preview)}
-          // A small chip just off the pointer.
-          offset={{ x: 12, y: 8 }}
-          // Keep the preview inside the grid, like AG Grid.
-          modifiers={Draggable.restrictToElement(boundaryRef)}
-        >
-          {row.cells.name}
-        </Draggable.Preview>
-        {/* Rows drag from the grip only. */}
-        <Draggable.Handle className={styles.rowGrip} aria-hidden>
-          <Grip />
-        </Draggable.Handle>
-        {/* Spacers stand in for the unmounted columns, so mounted cells land at their true x. */}
-        <div className={styles.columnSpacer} style={{ width: leadingWidth }} />
-        {columns.map((column) => (
-          <div key={column.id} className={styles.cell} style={{ width: column.width }}>
-            {row.cells[column.id]}
-          </div>
-        ))}
-        <div className={styles.columnSpacer} style={{ width: trailingWidth }} />
+        <Draggable.Trigger className={styles.rowInner}>
+          {/* Rows drag from the grip only. */}
+          <Draggable.Handle className={styles.rowGrip} aria-hidden>
+            <Grip />
+          </Draggable.Handle>
+          {/* Spacers stand in for the unmounted columns, so mounted cells land at their true x. */}
+          <div className={styles.columnSpacer} style={{ width: leadingWidth }} />
+          {columns.map((column) => (
+            <div key={column.id} className={styles.cell} style={{ width: column.width }}>
+              {row.cells[column.id]}
+            </div>
+          ))}
+          <div className={styles.columnSpacer} style={{ width: trailingWidth }} />
+        </Draggable.Trigger>
+        <Draggable.Portal>
+          <Draggable.Positioner
+            // A small chip just off the pointer.
+            offset={{ x: 12, y: 8 }}
+            // Keep the preview inside the grid, like AG Grid.
+            modifiers={Draggable.restrictToElement(boundaryRef)}
+          >
+            <Draggable.Preview className={clsx(theme.tokens, styles.preview)}>
+              {row.cells.name}
+            </Draggable.Preview>
+          </Draggable.Positioner>
+        </Draggable.Portal>
       </Draggable.Root>
     </div>
   );

@@ -1,7 +1,7 @@
 'use client';
 import * as React from 'react';
-import { warn } from '@base-ui/utils/warn';
-import { DraggableCollisionContext } from '../collision-provider/DraggableCollisionContext';
+import { useRefWithInit } from '@base-ui/utils/useRefWithInit';
+import { useCollisionParticipant } from '../collision-provider/useCollisionParticipant';
 import { useDraggableContext } from '../DraggableContext';
 import type {
   DraggablePayload,
@@ -17,42 +17,24 @@ import type {
   DraggableTargetSnapSteps,
   DraggableTargetResolutionContext,
 } from '../target/DraggableTarget';
-import { useRenderElement } from '../../internals/useRenderElement';
-import type { StateAttributesMapping } from '../../internals/getStateAttributesProps';
-import type { BaseUIComponentProps } from '../../internals/types';
 import type { RegisterSourceParameters } from '../../utils/drag-and-drop/registrationTypes';
 import { useDraggableElement } from './useDraggableElement';
 import { DraggableRootContext } from './DraggableRootContext';
+import type { DraggableTriggerProps } from '../trigger/DraggableTrigger';
 import type { BaseUIChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 
-const stateAttributesMapping: StateAttributesMapping<DraggableRootState> = {
-  // The engine sets `data-dragging` after it builds and measures the preview, so the
-  // clone never inherits it. Rendering it from React could land it before the clone.
-  dragging: () => null,
-  // The engine sets `data-settling` too, in step with the preview it settles.
-  settling: () => null,
-};
-
 /**
- * An element that can be picked up with the pointer and dropped on a matching drop target.
- * While dragging, a clone of the element follows the pointer by default.
- * Renders a `<div>` element.
+ * Groups the parts of a draggable item and holds its drag settings and event handlers.
+ * Doesn't render its own HTML element: `<Draggable.Trigger>` renders the element that
+ * the user picks up.
  *
  * Documentation: [Base UI Draggable](https://base-ui.com/react/utils/draggable)
  */
-export const DraggableRoot = React.forwardRef(function DraggableRoot<
-  TPayload = undefined,
-  TDragData = unknown,
->(
+export const DraggableRoot = function DraggableRoot<TPayload = undefined, TDragData = unknown>(
   componentProps: DraggableRootPropsBase<TPayload, TDragData>,
-  forwardedRef: React.ForwardedRef<HTMLDivElement>,
 ) {
   const {
-    // Rendering props
-    className,
-    render,
-    style,
-    // Drag source props
+    children,
     kind,
     payload,
     previewKey,
@@ -63,19 +45,16 @@ export const DraggableRoot = React.forwardRef(function DraggableRoot<
     activation,
     dragCursor,
     modifiers,
-    // Event handlers
     onBeforeMoveStart,
     onMoveStart,
     onMove,
     onTargetChange,
     onMoveEnd,
-    // Props forwarded to the DOM element
-    ...elementProps
   } = componentProps;
 
   const draggableContext = useDraggableContext();
 
-  // A new object per render is fine: the engine compares registrations field by field.
+  // A new object per render is fine, since the engine compares parameters field by field.
   const params = {
     kind: kind ?? draggableContext.defaultKind,
     payload,
@@ -91,103 +70,58 @@ export const DraggableRoot = React.forwardRef(function DraggableRoot<
     onMoveEnd,
   } as RegisterSourceParameters<TPayload, TDragData>;
 
-  // Join the nearest collision provider of this source's kind. Providers of other
-  // kinds in between are skipped, as on a board whose columns contain cards.
-  const enclosingCollisionContext = React.useContext(DraggableCollisionContext);
-  let collisionContext = enclosingCollisionContext;
-  while (collisionContext && collisionContext.kind.id !== params.kind.id) {
-    collisionContext = collisionContext.parent;
-  }
-  /* istanbul ignore else -- `process.env.NODE_ENV` is a build-time constant under test */
-  if (process.env.NODE_ENV !== 'production') {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
-    React.useEffect(() => {
-      if (enclosingCollisionContext && kind === undefined && collision !== false) {
-        warn(
-          'A Draggable.Root inside a Draggable.CollisionProvider has no explicit kind, ' +
-            'so it is not a destination for other items. ' +
-            'Pass the same kind as the provider to the root, or set collision={false} to opt out. ' +
-            'See https://base-ui.com/react/utils/draggable#collisionprovider.',
-        );
-      }
-    }, [enclosingCollisionContext, kind, collision]);
-  }
-  const { ref, dragging, settling, registerHandle, previewHandle } = useDraggableElement<
-    TPayload,
-    TDragData
-  >(
-    params,
-    collisionContext
-      ? {
-          context: collisionContext,
-          payload,
-          enabled: collision,
-          element: collisionElement,
-          snap,
-        }
-      : undefined,
-  );
+  // Registered apart from the source, so a provider or `collision` change leaves the
+  // source alone. Called first so its pending detach flushes before the source's.
+  const participantRef = useCollisionParticipant<TPayload, TDragData>({
+    kind: params.kind,
+    explicitKind: kind !== undefined,
+    collision,
+    collisionElement,
+    snap,
+  });
+  const { ref: sourceRef, drag, registerHandle } = useDraggableElement<TPayload, TDragData>(params);
+  // The participant registers after the source and unregisters before it, so its
+  // provider can read the payload from the source's registration.
+  const triggerRef = useRefWithInit(() => (node: HTMLElement | null) => {
+    if (node) {
+      sourceRef(node);
+      participantRef(node);
+    } else {
+      participantRef(null);
+      sourceRef(null);
+    }
+  }).current;
 
-  const state: DraggableRoot.State = {
-    dragging,
-    settling,
-    disabled: disabled ?? false,
-  };
+  const triggerProps = React.useRef<DraggableTriggerProps | null>(null);
 
-  const contextValue = React.useMemo(
+  const contextValue: DraggableRootContext = React.useMemo(
     () => ({
       registerHandle,
-      previewHandle,
-      previewContext: draggableContext,
+      triggerProps,
+      triggerRef,
+      drag,
       disabled: disabled ?? false,
     }),
-    [registerHandle, previewHandle, draggableContext, disabled],
+    [registerHandle, triggerProps, triggerRef, drag, disabled],
   );
 
-  const element = useRenderElement('div', componentProps, {
-    state,
-    ref: [forwardedRef, ref],
-    props: elementProps,
-    stateAttributesMapping,
-  });
-
   return (
-    <DraggableRootContext.Provider value={contextValue}>{element}</DraggableRootContext.Provider>
+    <DraggableRootContext.Provider value={contextValue}>{children}</DraggableRootContext.Provider>
   );
   // One generic signature, as in `Select.Root`. `Props` requires `payload` when the
   // kind declares one, so `kind={card}` without a payload is a type error. A generic
   // wrapper can spread its `Props<Payload>` through, since both infer from the same alias.
-}) as <TPayload = undefined, TDragData = unknown>(
+} as <TPayload = undefined, TDragData = unknown>(
   props: DraggableRootProps<TPayload, TDragData>,
 ) => React.JSX.Element;
 
-export interface DraggableRootState {
-  /**
-   * Whether this element is being dragged.
-   */
-  dragging: boolean;
-  /**
-   * Whether this element's preview is still running its ending animation after the drop.
-   * The source keeps `[data-dragging]` until then, so `dragging || settling`
-   * matches that attribute.
-   */
-  settling: boolean;
-  /**
-   * Whether the draggable is disabled.
-   */
-  disabled: boolean;
-}
-
 // Every `Draggable.Root` prop, with `kind` and `payload` optional.
 // `DraggableRootProps` requires both when the kind declares a payload.
-type DraggableRootPropsBase<TPayload, TDragData = unknown> = Omit<
-  BaseUIComponentProps<'div', DraggableRootState>,
-  // - `children` is widened below.
-  // - `draggable` would start native dragging alongside the pointer sensor.
-  'children' | 'draggable'
-> &
-  // `Draggable.Preview` and `Draggable.Handle` children declare the preview and handle.
-  Omit<RegisterSourceParameters<TPayload, TDragData>, 'preview' | 'handle' | 'kind'> & {
+// `React.Attributes` adds `key`, which a generic wrapper's spread of an open `Props`
+// needs in common with JSX's `IntrinsicAttributes`.
+type DraggableRootPropsBase<TPayload, TDragData = unknown> = React.Attributes &
+  // A `Draggable.Handle` child declares the handle.
+  Omit<RegisterSourceParameters<TPayload, TDragData>, 'handle' | 'kind'> & {
     children?: React.ReactNode | undefined;
     /**
      * Whether this item belongs to the nearest matching collision provider.
@@ -209,7 +143,8 @@ type DraggableRootPropsBase<TPayload, TDragData = unknown> = Omit<
       | undefined;
     /**
      * Returns the element measured for collisions, for example a padded row wrapper
-     * so that the gaps between items count too. Defaults to the root's own element.
+     * so that the gaps between items count too. Receives the trigger's element,
+     * which is the default.
      */
     collisionElement?: ((element: HTMLElement) => HTMLElement) | undefined;
     /**
@@ -245,10 +180,6 @@ export interface DraggableRootRecord<TPayload = unknown, TDragData = unknown> {
    * The draggable's `payload`, or `undefined` when it has none.
    */
   readonly payload: TPayload;
-  /**
-   * Replaces the payload. The new value persists after the drag, until the `payload` prop changes.
-   */
-  updatePayload(payload: TPayload): void;
   /** Data stored for the current drag. Starts as `undefined` on every drag. */
   readonly dragData: TDragData | undefined;
   /** Stores data for the rest of the current drag. */
@@ -266,15 +197,15 @@ export type DraggableRootElementReference =
 export interface DraggableRootModifierContext {
   /**
    * The point to constrain, in client pixels. On `Draggable.Root`, it's the pointer
-   * position. On `Draggable.Preview`, it's the preview's proposed top-left corner.
+   * position. On `Draggable.Positioner`, it's the preview's proposed top-left corner.
    */
   point: DraggablePosition;
   /** The same point when the drag started. Axis locks and grid snaps anchor to it. */
   initialPoint: DraggablePosition;
   /**
    * The pointer position in client pixels. On `Draggable.Root`, it's `point` before any
-   * modifier ran. On `Draggable.Preview`, it already includes the root's modifiers, and
-   * it's the pointer, not the preview's top-left corner.
+   * modifier ran. On `Draggable.Positioner`, it already includes the root's modifiers,
+   * and it's the pointer, not the preview's top-left corner.
    */
   input: DraggablePosition;
   /** The drag source element. */
@@ -291,7 +222,7 @@ export interface DraggableRootModifierContext {
   previewRect: DOMRect | null;
   /**
    * The offset from the preview's top-left corner to `point`. `{ x: 0, y: 0 }` on
-   * `Draggable.Preview` and when there is no preview.
+   * `Draggable.Positioner` and when there is no preview.
    */
   previewOffset: DraggablePosition;
   /**
@@ -444,7 +375,6 @@ export namespace DraggableRoot {
     TDragData = unknown,
   > = DraggableRootMoveEndEventDetails<TPayload, TDragData>;
   export type MoveEndEventReason = DraggableRootMoveEndEventReason;
-  export type State = DraggableRootState;
   export type Props<TPayload = undefined, TDragData = unknown> = DraggableRootProps<
     TPayload,
     TDragData

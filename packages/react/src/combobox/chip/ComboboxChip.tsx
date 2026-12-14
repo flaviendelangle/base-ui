@@ -7,7 +7,7 @@ import { useComboboxChipsContext } from '../chips/ComboboxChipsContext';
 import { useComboboxRootContext } from '../root/ComboboxRootContext';
 import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
 import { ComboboxChipContext } from './ComboboxChipContext';
-import { stopEvent } from '../../floating-ui-react/utils';
+import { stopEvent } from '../../utils/popups/event';
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
 import { REASONS } from '../../internals/reasons';
 import { useDirection } from '../../internals/direction-context/DirectionContext';
@@ -26,7 +26,7 @@ export const ComboboxChip = React.forwardRef(function ComboboxChip(
   const { render, className, style, ...elementProps } = componentProps;
 
   const store = useComboboxRootContext();
-  const { chipsRef } = useComboboxChipsContext()!;
+  const chipsRef = useComboboxChipsContext()!;
   const direction = useDirection();
 
   const disabled = store.useState('disabled');
@@ -41,18 +41,10 @@ export const ComboboxChip = React.forwardRef(function ComboboxChip(
 
     if (event.key === previousChipKey) {
       event.preventDefault();
-      if (index > 0) {
-        nextIndex = index - 1;
-      } else {
-        nextIndex = undefined;
-      }
+      nextIndex = index > 0 ? index - 1 : undefined;
     } else if (event.key === nextChipKey) {
       event.preventDefault();
-      if (index < chipsRef.current.length - 1) {
-        nextIndex = index + 1;
-      } else {
-        nextIndex = undefined;
-      }
+      nextIndex = index < chipsRef.current.length - 1 ? index + 1 : undefined;
     } else if (event.key === 'Backspace' || event.key === 'Delete') {
       nextIndex = getIndexAfterChipRemoval(index, selectedValue.length);
 
@@ -78,10 +70,7 @@ export const ComboboxChip = React.forwardRef(function ComboboxChip(
       stopEvent(event);
       // The input may mount when opening.
       ReactDOM.flushSync(() => {
-        store.context.setOpen(
-          true,
-          createChangeEventDetails(REASONS.listNavigation, event.nativeEvent),
-        );
+        store.setOpen(true, createChangeEventDetails(REASONS.listNavigation, event.nativeEvent));
       });
       nextIndex = undefined;
     } else if (
@@ -127,16 +116,7 @@ export const ComboboxChip = React.forwardRef(function ComboboxChip(
     ],
   });
 
-  const contextValue: ComboboxChipContext = React.useMemo(
-    () => ({
-      index,
-    }),
-    [index],
-  );
-
-  return (
-    <ComboboxChipContext.Provider value={contextValue}>{element}</ComboboxChipContext.Provider>
-  );
+  return <ComboboxChipContext.Provider value={index}>{element}</ComboboxChipContext.Provider>;
 });
 
 export interface ComboboxChipState {

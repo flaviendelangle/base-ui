@@ -2,7 +2,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@mui/internal-test-utils';
 import { reset as resetWarnings } from '@base-ui/utils/warn';
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 import { createRenderer } from '#test-utils';
 
 function List() {

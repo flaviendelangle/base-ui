@@ -18,15 +18,16 @@ export const ListboxGroup = React.forwardRef(function ListboxGroup(
   const { className, render, style, ...elementProps } = componentProps;
 
   const [labelId, setLabelId] = React.useState<string | undefined>();
+  // Reordering reports the group of each item by this ID, so a stable `id` prop lets an
+  // application move items between groups.
   const groupId = useBaseUiId(elementProps.id) ?? '';
 
   const contextValue: ListboxGroupContext = React.useMemo(
     () => ({
-      labelId,
       setLabelId,
       groupId,
     }),
-    [labelId, setLabelId, groupId],
+    [setLabelId, groupId],
   );
 
   const element = useRenderElement('div', componentProps, {

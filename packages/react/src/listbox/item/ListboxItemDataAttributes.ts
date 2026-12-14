@@ -3,7 +3,7 @@
  */
 export const selected = 'data-selected';
 /**
- * Present when the listbox item is highlighted.
+ * Present when the listbox item is highlighted, by focus or by the pointer moving over it.
  */
 export const highlighted = 'data-highlighted';
 /**
@@ -11,8 +11,8 @@ export const highlighted = 'data-highlighted';
  */
 export const disabled = 'data-disabled';
 /**
- * Present while the item participates in an active pointer reorder, including
- * selected items moving with the picked-up item. Items disabled for reordering are excluded.
+ * Present while the item participates in an active pointer reorder, including the selected
+ * items that move with the item picked up. Items that can't be reordered are excluded.
  * Removed when the gesture ends or is canceled; not set by keyboard reordering.
  * Unlike `data-dragging`, this does not mean the item was physically picked up.
  */
@@ -25,10 +25,13 @@ export const dragging = 'data-dragging';
  */
 export const settling = 'data-settling';
 /**
+ * The reordering or external drop destination: before or after.
+ * @type {'before' | 'after'}
+ */
+export const dropPosition = 'data-drop-position';
+/**
  * Present when the item is the current pointer reordering or external drop destination.
- * Follows the resolved destination, which `getDropPosition` can redirect, rather than the row
+ * Follows the resolved destination, which `getDropPosition` can redirect, rather than the item
  * under the pointer.
  */
 export const dragOver = 'data-drag-over';
-/** The reordering or external drop destination: before or after. */
-export const dropPosition = 'data-drop-position';

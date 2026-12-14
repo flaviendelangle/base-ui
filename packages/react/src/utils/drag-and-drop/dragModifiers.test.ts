@@ -484,21 +484,6 @@ describe('applyDragModifiers', () => {
 });
 
 describe('createDragModifiersState', () => {
-  it('returns null when nothing is declared', () => {
-    const source = document.createElement('div');
-    const start = { x: 0, y: 0 };
-    const rect = makeRect(0, 0, 10, 10);
-    expect(
-      createDragModifiersState(undefined, { element: source }, start, NO_MODIFIER_KEYS, rect),
-    ).toBeNull();
-    expect(
-      createDragModifiersState([], { element: source }, start, NO_MODIFIER_KEYS, rect),
-    ).toBeNull();
-    expect(
-      createDragModifiersState([false, null], { element: source }, start, NO_MODIFIER_KEYS, rect),
-    ).toBeNull();
-  });
-
   it('constrains the start point so the drag begins where its first frame resolves', () => {
     const boundary = document.createElement('div');
     boundary.getBoundingClientRect = () => makeRect(100, 100, 200, 200);
@@ -544,7 +529,7 @@ describe('modifyDragPoint', () => {
     const previewElement = document.createElement('div');
     previewElement.getBoundingClientRect = () => makeRect(0, 0, 50, 30);
     const previewLike = {
-      getPreviewElement: () => ({ element: previewElement }),
+      getPreviewRect: () => previewElement.getBoundingClientRect(),
       getPreviewOffset: () => ({ x: 5, y: 7 }),
     };
     const result = modifyDragPoint(state, { x: 500, y: 500 }, previewLike, NO_MODIFIER_KEYS);
@@ -568,7 +553,7 @@ describe('modifyDragPoint', () => {
     const getRect = vi.fn(() => makeRect(0, 0, 50, 30));
     previewElement.getBoundingClientRect = getRect;
     const previewLike = {
-      getPreviewElement: () => ({ element: previewElement }),
+      getPreviewRect: () => previewElement.getBoundingClientRect(),
       getPreviewOffset: () => ({ x: 0, y: 0 }),
     };
     const result = modifyDragPoint(state, { x: 40, y: 60 }, previewLike, NO_MODIFIER_KEYS);
