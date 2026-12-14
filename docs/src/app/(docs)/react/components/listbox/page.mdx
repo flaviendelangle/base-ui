@@ -26,19 +26,25 @@ Import the component and assemble its parts:
 ```jsx title="Anatomy"
 import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 
-<Listbox.Root>
-  <Listbox.Label />
-  <Listbox.List>
-    <Listbox.Item>
-      <Listbox.ItemIndicator />
-    </Listbox.Item>
-    <Listbox.Group>
-      <Listbox.GroupLabel />
-      <Listbox.Item />
-    </Listbox.Group>
-  </Listbox.List>
-</Listbox.Root>;
+<Listbox.ReorderProvider>
+  <Listbox.Root>
+    <Listbox.Label />
+    <Listbox.List>
+      <Listbox.Item>
+        <Listbox.ItemIndicator />
+        <Listbox.ReorderHandle />
+        <Listbox.ReorderPreview />
+      </Listbox.Item>
+      <Listbox.Group>
+        <Listbox.GroupLabel />
+        <Listbox.Item />
+      </Listbox.Group>
+    </Listbox.List>
+  </Listbox.Root>
+</Listbox.ReorderProvider>;
 ```
+
+`<Listbox.ItemExternalDropTarget>` replaces `<Listbox.Item>` for items that accept drags from outside the list, and `<Listbox.KeyboardReorderProvider>` replaces `<Listbox.ReorderProvider>` when only keyboard reordering is needed.
 
 ## Examples
 
@@ -186,32 +192,181 @@ import { DemoListboxVirtualized } from './demos/virtualized';
 
 <DemoListboxVirtualized />
 
+### Reordering
+
+Wrap `<Listbox.Root>` in `<Listbox.KeyboardReorderProvider>` for keyboard reordering, or `<Listbox.ReorderProvider>` for keyboard and pointer reordering.
+Both providers call `onItemsReorder` with the values in their new order, so render the items in that order. Selected items move together, in list order, and disabled items stay in place.
+Keep the provider rendered, and set its `disabled` prop to turn reordering off: adding or removing it remounts the listbox.
+
+Reordering reads the rendered `<Listbox.Item>` parts, so every item must be rendered: it doesn't support [virtualized](#virtualized) lists.
+
+#### Keyboard reordering
+
+Hold <kbd>Alt</kbd> (<kbd>Option</kbd> on macOS) and press <kbd>↑</kbd> or <kbd>↓</kbd> to move the focused item. Horizontal lists use <kbd>←</kbd> and <kbd>→</kbd>, following the text direction.
+See [Keyboard interactions](#keyboard-interactions) for each key.
+
+import { DemoListboxKeyboardReordering } from './demos/keyboard-reordering';
+
+<DemoListboxKeyboardReordering />
+
+Screen readers announce each move, and the outcome of a pointer drag. Use `getAnnouncement` on either provider to customize the text. It receives the moved `items`, the `destination`, the `reason` (`'keyboard'` or `'drag'`), the `outcome` (`'moved'`, `'unchanged'`, `'canceled'`, or `'blocked'` when a keyboard move can't go further), and the arrow key `direction` of a keyboard move. Return `undefined` to use the default text, or an empty string to announce nothing.
+
+Return `false` from `isItemReorderable` to prevent moving an item while keeping it selectable and available as a destination.
+
+#### Pointer reordering
+
+`<Listbox.ReorderProvider>` makes each `<Listbox.Item>` draggable. Items move when dropped.
+
+import { DemoListboxReordering } from './demos/reordering';
+
+<DemoListboxReordering />
+
+Use `canMoveItems` to restrict where items can move with either the keyboard or pointer, for example to keep items within their group.
+Style the destination item with its `data-drop-position` attribute, and the moved items with `data-moving`.
+
+#### Live reordering
+
+Set `reorderOn="move"` to reorder items while dragging, instead of on release. Canceling the drag or dropping outside the list restores the original order, and keeps the other changes made during the drag: items added during the drag stay in place, and deleted items aren't restored. If your application reorders the items itself during the drag, the listbox keeps that order and skips the rollback.
+
+import { DemoListboxLiveReordering } from './demos/live-reordering';
+
+<DemoListboxLiveReordering />
+
+With live reordering, `onItemsReorder` runs as items move during the drag, so update the items from it synchronously.
+
+#### Moving between groups
+
+Give each `<Listbox.Group>` a stable `id` to let items move between groups. `onItemsReorder` receives the new order of every item in `eventDetails.order`, with its value and group ID, so update both the order and the group of each item from it:
+
+```tsx title="Moving items between groups"
+<Listbox.ReorderProvider
+  onItemsReorder={(_, eventDetails) => {
+    setItems(eventDetails.order.map(({ value, groupId }) => ({ value, groupId })));
+  }}
+>
+  <Listbox.Root>{/* Render each item in the group whose id matches its groupId */}</Listbox.Root>
+</Listbox.ReorderProvider>
+```
+
+`groupId` is `null` for ungrouped items. Indexes are zero-based and count every item in the list, across groups.
+
+#### Custom drop positions
+
+By default, the first half of an item inserts before it, and the second half after it. Use `getDropPosition` to change the drop zones. Its `getLocalPoint()` returns where the pointer is within the item, from 0 to 1 across its width and height. Return `null` to prevent a drop at that position.
+
+```tsx title="Custom drop zones"
+<Listbox.ReorderProvider
+  onItemsReorder={setItems}
+  getDropPosition={(context) => {
+    const { y } = context.getLocalPoint();
+    if (y > 0.25 && y < 0.75) {
+      return null;
+    }
+    return y <= 0.25 ? 'before' : 'after';
+  }}
+>
+  <Listbox.Root>{/* ... */}</Listbox.Root>
+</Listbox.ReorderProvider>
+```
+
+Return `{ itemId, placement, index? }` to choose another destination item or insertion index. The listbox checks that the move is valid and calls `canMoveItems` for this destination.
+Use `onDropPositionChange` to render a custom drop indicator.
+
+#### Reorder handle and preview
+
+Add `<Listbox.ReorderHandle>` inside an item to start drags from a handle. The focused item still supports keyboard reordering.
+
+import { DemoListboxReorderHandle } from './demos/reorder-handle';
+
+<DemoListboxReorderHandle />
+
+Render `<Listbox.ReorderPreview>` inside an item to show a preview that follows the pointer. Without it, the dragged item only gets `[data-dragging]`. Without children, the preview renders the item again. Its children can also be a function, which receives the `items` and `itemIds` captured when the drag started. The preview renders in a portal, so pass the classes it needs, and use `offset`, `modifiers`, and `container` to place it.
+
+Pass `draggableProps` to an item to configure drag activation, modifiers, or event callbacks. When a drop remounts the dragged item, for example in another list, the preview settles onto the new item if it has the same `previewKey`. String and number values are used as the key by default. For other values, pass a `previewKey` in `draggableProps`.
+
+### Drag and drop
+
+Use [Draggable](/react/utils/draggable) to move items between a listbox and other elements. Set `kind` on `<Listbox.ReorderProvider>` and have external targets accept that kind.
+
+#### Reading the dragged items
+
+A listbox drag's `payload` identifies the item the drag started on: its `itemId`, and an opaque `collectionId` for its listbox.
+A drag that starts on a selected item carries the whole selection, so pass the drag's `source` to `Listbox.getDraggedItems()` to read every dragged item:
+
+```tsx title="Reading the dragged items"
+// Also passed to `<Listbox.ReorderProvider kind={songKind}>`.
+const songKind = Draggable.createKind<Listbox.ReorderProvider.DragPayload>('songs');
+
+<Draggable.Target
+  accept={songKind}
+  onDraggableDrop={async (eventDetails) => {
+    const { items } = Listbox.getDraggedItems<Song>(eventDetails.source);
+    await archive(items);
+    setSongs((current) => current.filter((song) => !items.includes(song)));
+  }}
+/>;
+```
+
+The items are captured when the drag starts and stay tied to its `source`, so a handler that awaits still reads its own items after another drag starts.
+`Listbox.getDraggedItems()` also accepts the source returned by `Draggable.useActiveDrag()`, for example to show how many items are being dragged.
+
+#### Moving between lists
+
+Use `<Listbox.ItemExternalDropTarget>` in place of `<Listbox.Item>` for items that accept incoming drags, and pass the source list's kind to `accept`. Same-list drags remain owned by `<Listbox.ReorderProvider>`.
+The item doesn't insert or remove items: handle the transfer in `onDraggableDrop`, whose `destination` holds the `groupId` and list-wide `index` to insert at. `onDrop` keeps its native HTML drag-and-drop meaning.
+
+import { DemoListboxCrossListDnd } from './demos/cross-list-dnd';
+
+<DemoListboxCrossListDnd />
+
+External drops are pointer-only for now; keyboard support is a work in progress. Items style incoming drags with the same `data-drag-over` and `data-drop-position` attributes as reordering. Set `dropDisabled` to stop accepting drags without disabling selection or reordering.
+
+#### External drag sources and targets
+
+Use `<Listbox.ItemExternalDropTarget>` to accept drags from outside the listbox, and a `<Draggable.Target>` that accepts the listbox's kind to drop items elsewhere.
+
+import { DemoListboxExternalDnd } from './demos/external-dnd';
+
+<DemoListboxExternalDnd />
+
 ## Keyboard interactions
 
 <KeyboardTable>
 
-| Key                                                                                                                                                             | Description                                                                                                   |
-| :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
-| <kbd>↓</kbd> / <kbd>↑</kbd>                                                                                                                                     | Moves focus to the next or previous item. With `orientation="horizontal"`, use <kbd>→</kbd> and <kbd>←</kbd>. |
-| <kbd>Home</kbd> / <kbd>End</kbd>                                                                                                                                | Moves focus to the first or last item.                                                                        |
-| Characters                                                                                                                                                      | Moves focus to the next item that starts with the typed characters.                                           |
-| <kbd>Space</kbd> / <kbd>Enter</kbd>                                                                                                                             | Selects the focused item. With `multiple`, toggles it.                                                        |
-| <kbd>Tab</kbd>                                                                                                                                                  | Moves focus into the listbox, to the selected item or the first item.                                         |
-| <kbd>Shift</kbd> + <kbd>↓</kbd> / <kbd>Shift</kbd> + <kbd>↑</kbd>                                                                                               | With `multiple`, selects a range.                                                                             |
-| <kbd>Shift</kbd> + <kbd>Space</kbd>                                                                                                                             | With `multiple`, selects a range up to the focused item.                                                      |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd> <small>(macOS)</small>                            | With `multiple`, selects up to the first item.                                                                |
-| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd> <small>(macOS)</small>                              | With `multiple`, selects up to the last item.                                                                 |
-| <kbd>Ctrl</kbd> + <kbd>A</kbd><br /><kbd>Cmd</kbd> + <kbd>A</kbd> <small>(macOS)</small>                                                                        | With `multiple`, selects every item.                                                                          |
-| <kbd>Ctrl</kbd> + <kbd>↓</kbd> / <kbd>Ctrl</kbd> + <kbd>↑</kbd><br /><kbd>Option</kbd> + <kbd>↓</kbd> / <kbd>Option</kbd> + <kbd>↑</kbd> <small>(macOS)</small> | With `multiple="opt-in"`, moves focus without changing the selection.                                         |
-| <kbd>Ctrl</kbd> + <kbd>Space</kbd><br /><kbd>Option</kbd> + <kbd>Space</kbd> <small>(macOS)</small>                                                             | With `multiple="opt-in"`, toggles the focused item.                                                           |
+| Key                                                                                                                                                             | Description                                                                                                                     |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| <kbd>↓</kbd> / <kbd>↑</kbd>                                                                                                                                     | Moves focus to the next or previous item. With `orientation="horizontal"`, use <kbd>→</kbd> and <kbd>←</kbd>.                   |
+| <kbd>Home</kbd> / <kbd>End</kbd>                                                                                                                                | Moves focus to the first or last item.                                                                                          |
+| Characters                                                                                                                                                      | Moves focus to the next item that starts with the typed characters.                                                             |
+| <kbd>Space</kbd> / <kbd>Enter</kbd>                                                                                                                             | Selects the focused item. With `multiple`, toggles it.                                                                          |
+| <kbd>Tab</kbd>                                                                                                                                                  | Moves focus into the listbox, to the selected item or the first item.                                                           |
+| <kbd>Shift</kbd> + <kbd>↓</kbd> / <kbd>Shift</kbd> + <kbd>↑</kbd>                                                                                               | With `multiple`, selects a range.                                                                                               |
+| <kbd>Shift</kbd> + <kbd>Space</kbd>                                                                                                                             | With `multiple`, selects a range up to the focused item.                                                                        |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd> <small>(macOS)</small>                            | With `multiple`, selects up to the first item.                                                                                  |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd> <small>(macOS)</small>                              | With `multiple`, selects up to the last item.                                                                                   |
+| <kbd>Ctrl</kbd> + <kbd>A</kbd><br /><kbd>Cmd</kbd> + <kbd>A</kbd> <small>(macOS)</small>                                                                        | With `multiple`, selects every item.                                                                                            |
+| <kbd>Ctrl</kbd> + <kbd>↓</kbd> / <kbd>Ctrl</kbd> + <kbd>↑</kbd><br /><kbd>Option</kbd> + <kbd>↓</kbd> / <kbd>Option</kbd> + <kbd>↑</kbd> <small>(macOS)</small> | With `multiple="opt-in"`, moves focus without changing the selection.                                                           |
+| <kbd>Ctrl</kbd> + <kbd>Space</kbd><br /><kbd>Option</kbd> + <kbd>Space</kbd> <small>(macOS)</small>                                                             | With `multiple="opt-in"`, toggles the focused item.                                                                             |
+| <kbd>Alt</kbd> + <kbd>↓</kbd> / <kbd>Alt</kbd> + <kbd>↑</kbd><br /><kbd>Option</kbd> + <kbd>↓</kbd> / <kbd>Option</kbd> + <kbd>↑</kbd> <small>(macOS)</small>   | With a reorder provider, moves the focused item down or up. With `orientation="horizontal"`, use <kbd>→</kbd> and <kbd>←</kbd>. |
+| <kbd>Esc</kbd>                                                                                                                                                  | With `<Listbox.ReorderProvider>`, cancels a pointer drag.                                                                       |
 
 </KeyboardTable>
 
 With `multiple="opt-in"`, moving focus also moves the selection. Disabled items are skipped by selection.
 
+On macOS with `multiple="opt-in"`, a reorder provider takes <kbd>Option</kbd>+<kbd>↓</kbd> and <kbd>Option</kbd>+<kbd>↑</kbd> to move the item instead of moving focus, unless the provider is `disabled`.
+
 ## API reference
 
 import { TypesListbox } from './types';
+
+### KeyboardReorderProvider
+
+<TypesListbox.KeyboardReorderProvider />
+
+### ReorderProvider
+
+<TypesListbox.ReorderProvider />
 
 ### Root
 
@@ -229,6 +384,10 @@ import { TypesListbox } from './types';
 
 <TypesListbox.Item />
 
+### ItemExternalDropTarget
+
+<TypesListbox.ItemExternalDropTarget />
+
 ### ItemIndicator
 
 <TypesListbox.ItemIndicator />
@@ -241,11 +400,26 @@ import { TypesListbox } from './types';
 
 <TypesListbox.GroupLabel />
 
+### ReorderHandle
+
+<TypesListbox.ReorderHandle />
+
+### ReorderPreview
+
+<TypesListbox.ReorderPreview />
+
 ## createItems
 
 Creates a collection for the `items` prop of `<Listbox.Root>` from data of any shape.
 
 <TypesListbox.createItems hideDescription />
+
+## getDraggedItems
+
+Returns the IDs and values of the items a listbox drag carries, from the drag's `source`.
+Accepts the source of a drag event or of `Draggable.useActiveDrag()`.
+
+<TypesListbox.getDraggedItems hideDescription />
 
 export const metadata = {
   keywords: [
@@ -253,6 +427,8 @@ export const metadata = {
     'Listbox',
     'Option List',
     'Multi Select',
+    'Drag and Drop List',
+    'Reorderable List',
     'Accessible Listbox',
     'Headless React Components',
     'Base UI',

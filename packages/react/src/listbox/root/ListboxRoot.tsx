@@ -17,6 +17,8 @@ import type {
   ListboxPrimitiveValue,
 } from '../items/createItems';
 import { ListboxRootContext } from './ListboxRootContext';
+import { ListboxRootFeaturesContext } from './ListboxRootFeatures';
+import { ListboxSortingContext, ListboxSortableContext } from '../sorting/ListboxSortingContext';
 import { ListboxStore } from '../store';
 import { getSelectedValueSet } from '../utils/listSelection';
 import { useHighlightChangeNotifier } from '../utils/useHighlightChangeNotifier';
@@ -158,7 +160,30 @@ export function ListboxRoot<Value, Multiple extends boolean | 'opt-in' | undefin
     onItemHighlighted,
   });
 
-  return <ListboxRootContext.Provider value={store}>{children}</ListboxRootContext.Provider>;
+  // The features of the providers wrapping the root, such as reordering.
+  const features = React.useContext(ListboxRootFeaturesContext);
+  // Memoized so that re-rendering the root alone doesn't re-render the features.
+  const content = React.useMemo(() => {
+    // The outermost provider's feature wraps the others.
+    let wrapped: React.ReactNode = children;
+    for (let index = features.length - 1; index >= 0; index -= 1) {
+      wrapped = features[index].render(wrapped);
+    }
+    return wrapped;
+  }, [features, children]);
+
+  // A listbox rendered in another listbox's items doesn't inherit its features.
+  return (
+    <ListboxRootContext.Provider value={store}>
+      <ListboxRootFeaturesContext.Provider value={EMPTY_ARRAY}>
+        <ListboxSortingContext.Provider value={undefined}>
+          <ListboxSortableContext.Provider value={undefined}>
+            {content}
+          </ListboxSortableContext.Provider>
+        </ListboxSortingContext.Provider>
+      </ListboxRootFeaturesContext.Provider>
+    </ListboxRootContext.Provider>
+  );
 }
 
 type ListboxInputValue<Value, Multiple extends boolean | 'opt-in' | undefined> = Multiple extends

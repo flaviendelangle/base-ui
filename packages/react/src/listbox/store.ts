@@ -10,6 +10,8 @@ import { RenderedItems } from './utils/renderedItems';
 import type { PressModifiers, SelectionReason } from './utils/listSelection';
 import { resolveItemReference } from './utils/itemReference';
 import type { RenderedItem } from './utils/renderedItems';
+import type { ListboxItemId } from './utils/ListboxItemId';
+import type { ListboxReorderDropPosition } from './sorting/types';
 
 export type State = {
   id: string | undefined;
@@ -43,6 +45,13 @@ export type State = {
 
   disabled: boolean;
   highlightItemOnHover: boolean;
+
+  /** The IDs of the items an active pointer reorder moves, including the one picked up. */
+  dragActiveItemIds: Set<ListboxItemId> | null;
+  /** The pointer reorder destination. */
+  sortingDropPosition: ListboxReorderDropPosition | null;
+  /** The destination of the active external drop and the item target that resolved it. */
+  externalDropPosition: { position: ListboxReorderDropPosition; owner: object } | null;
 };
 
 /** The part of the state that the root owns and keeps in sync with its props. */
@@ -64,6 +73,11 @@ export type Context = {
   reportHighlightedItem: ((again?: boolean) => void) | undefined;
   /** The rendered items' elements, by position. */
   elementsRef: React.RefObject<Array<HTMLElement | null>>;
+  /**
+   * Whether the pointer stops highlighting items, while a pointer reorder is in progress and
+   * until focus returns to the dropped item.
+   */
+  pointerHighlightSuppressed: boolean;
 };
 
 const NO_ITEM = -1;
@@ -100,6 +114,21 @@ export const selectors = {
   orientation: (state: State) => state.orientation,
 
   disabled: (state: State) => state.disabled,
+
+  isMoving: (state: State, itemId: ListboxItemId | undefined) =>
+    itemId !== undefined && state.dragActiveItemIds?.has(itemId) === true,
+  /** The pointer drop placement rendered on an item. External drops take precedence over reordering. */
+  dropPositionForItem: (state: State, itemId: ListboxItemId | undefined) => {
+    if (itemId === undefined) {
+      return null;
+    }
+    const external = state.externalDropPosition?.position;
+    if (external?.itemId === itemId) {
+      return external.placement;
+    }
+    const sorting = state.sortingDropPosition;
+    return sorting?.itemId === itemId ? sorting.placement : null;
+  },
 };
 
 export class ListboxStore extends ReactStore<Readonly<State>, Context, typeof selectors> {
@@ -113,6 +142,9 @@ export class ListboxStore extends ReactStore<Readonly<State>, Context, typeof se
         hoveredIndex: null,
         activeItemRendered: false,
         listElement: null,
+        dragActiveItemIds: null,
+        sortingDropPosition: null,
+        externalDropPosition: null,
       },
       createInitialContext(),
       selectors,
@@ -544,5 +576,6 @@ function createInitialContext(): Context {
     highlightEvent: undefined,
     reportHighlightedItem: undefined,
     elementsRef: { current: [] },
+    pointerHighlightSuppressed: false,
   };
 }

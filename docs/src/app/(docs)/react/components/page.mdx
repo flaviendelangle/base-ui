@@ -918,7 +918,7 @@ An always-visible list for selecting one or more options.
 
 <summary>Outline</summary>
 
-- Keywords: React Listbox Component, Listbox, Option List, Multi Select, Accessible Listbox, Headless React Components, Base UI
+- Keywords: React Listbox Component, Listbox, Option List, Multi Select, Drag and Drop List, Reorderable List, Accessible Listbox, Headless React Components, Base UI
 - Sections:
   - Usage guidelines
   - Anatomy
@@ -931,16 +931,33 @@ An always-visible list for selecting one or more options.
     - Custom data
     - Grouped
     - Virtualized
+    - Reordering
+      - Keyboard reordering
+      - Pointer reordering
+      - Live reordering
+      - Moving between groups
+      - Custom drop positions
+      - Reorder handle and preview
+    - Drag and drop
+      - Reading the dragged items
+      - Moving between lists
+      - External drag sources and targets
   - Keyboard interactions
   - API reference
+    - KeyboardReorderProvider
+    - ReorderProvider
     - Root
     - Label
     - List
     - Item
+    - ItemExternalDropTarget
     - ItemIndicator
     - Group
     - GroupLabel
+    - ReorderHandle
+    - ReorderPreview
   - createItems
+  - getDraggedItems
 - Exports:
   - Listbox - Root
     - Props: children, defaultValue, disabled, highlightItemOnHover, items, multiple, onItemHighlighted, onValueChange, orientation, value
@@ -948,8 +965,8 @@ An always-visible list for selecting one or more options.
     - Props: children, className, render, style
     - Data Attributes: data-disabled, data-orientation
   - Listbox - Item
-    - Props: children, className, disabled, label, nativeButton, render, style, value
-    - Data Attributes: data-disabled, data-highlighted, data-selected
+    - Props: children, className, disabled, draggableProps, label, nativeButton, render, style, value
+    - Data Attributes: data-disabled, data-drag-over, data-dragging, data-drop-position, data-highlighted, data-moving, data-selected, data-settling
   - Listbox - Group
     - Props: className, render, style
   - Listbox - GroupLabel
@@ -961,10 +978,26 @@ An always-visible list for selecting one or more options.
     - Data Attributes: data-ending-style, data-selected, data-starting-style
   - Listbox - createItems
     - Parameters: data
+  - Listbox - getDraggedItems
+    - Parameters: source
+  - Listbox - ItemExternalDropTarget
+    - Props: accept, canDrop, children, className, disabled, draggableProps, dropDisabled, getDropPosition, label, nativeButton, onDraggableDrop, onDropPositionChange, render, style, value
+    - Data Attributes: data-disabled, data-drag-over, data-dragging, data-drop-position, data-highlighted, data-moving, data-selected, data-settling
+  - Listbox - KeyboardReorderProvider
+    - Props: canMoveItems, children, disabled, getAnnouncement, isItemReorderable, onItemsReorder
+  - Listbox - ReorderHandle
+    - Props: className, render, style
+    - Data Attributes: data-disabled
+  - Listbox - ReorderPreview
+    - Props: children, className, container, modifiers, offset, render, style
+    - Data Attributes: data-drag-preview, data-dropped, data-ending-style
+    - CSS Variables: --drag-source-height, --drag-source-width
+  - Listbox - ReorderProvider
+    - Props: canMoveItems, children, disabled, getAnnouncement, getDropPosition, isItemReorderable, kind, onDropPositionChange, onItemsReorder, onReorderEnd, reorderOn
   - ListboxItemCollection
   - ListboxItemsBuilder
   - ListboxItemsMetadataBuilder
-- Types: ListboxPreview.Group.Props, ListboxPreview.Group.State, ListboxPreview.GroupLabel.Props, ListboxPreview.GroupLabel.State, ListboxPreview.Item.Props, ListboxPreview.Item.State, ListboxPreview.ItemIndicator.Props, ListboxPreview.ItemIndicator.State, ListboxPreview.Label.Props, ListboxPreview.Label.State, ListboxPreview.List.Props, ListboxPreview.List.State, ListboxPreview.Root.ChangeEventDetails, ListboxPreview.Root.ChangeEventReason, ListboxPreview.Root.HighlightEventDetails, ListboxPreview.Root.HighlightEventReason, ListboxPreview.Root.Props, ListboxPreview.Root.State
+- Types: ListboxPreview.Group.Props, ListboxPreview.Group.State, ListboxPreview.GroupLabel.Props, ListboxPreview.GroupLabel.State, ListboxPreview.Item.DraggableProps, ListboxPreview.Item.Props, ListboxPreview.Item.State, ListboxPreview.ItemExternalDropTarget.DropContext, ListboxPreview.ItemExternalDropTarget.DropEventDetails, ListboxPreview.ItemExternalDropTarget.DropEventReason, ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventDetails, ListboxPreview.ItemExternalDropTarget.DropPositionChangeEventReason, ListboxPreview.ItemExternalDropTarget.PositionContext, ListboxPreview.ItemExternalDropTarget.Props, ListboxPreview.ItemExternalDropTarget.State, ListboxPreview.ItemIndicator.Props, ListboxPreview.ItemIndicator.State, ListboxPreview.KeyboardReorderProvider.Props, ListboxPreview.KeyboardReorderProvider.State, ListboxPreview.Label.Props, ListboxPreview.Label.State, ListboxPreview.List.Props, ListboxPreview.List.State, ListboxPreview.ReorderHandle.Props, ListboxPreview.ReorderHandle.State, ListboxPreview.ReorderPreview.Props, ListboxPreview.ReorderPreview.State, ListboxPreview.ReorderProvider.DragPayload, ListboxPreview.ReorderProvider.DropPositionChangeEventDetails, ListboxPreview.ReorderProvider.DropPositionChangeEventReason, ListboxPreview.ReorderProvider.PositionContext, ListboxPreview.ReorderProvider.Props, ListboxPreview.ReorderProvider.ReorderEndEventDetails, ListboxPreview.ReorderProvider.ReorderEndEventReason, ListboxPreview.ReorderProvider.ReorderOutcome, ListboxPreview.ReorderProvider.State, ListboxPreview.Root.ChangeEventDetails, ListboxPreview.Root.ChangeEventReason, ListboxPreview.Root.HighlightEventDetails, ListboxPreview.Root.HighlightEventReason, ListboxPreview.Root.Props, ListboxPreview.Root.State
 
 </details>
 

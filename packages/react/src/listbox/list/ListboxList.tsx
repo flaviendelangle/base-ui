@@ -14,6 +14,7 @@ import { CompositeList } from '../../internals/composite/list/CompositeList';
 import { isStationaryWebKitPointer, stopEvent } from '../../utils/popups/event';
 import { useTypeahead } from '../../utils/popups/interactions/useTypeahead';
 import { useListboxRootContext } from '../root/ListboxRootContext';
+import { useWarnMisplacedListboxRootFeatures } from '../root/ListboxRootFeatures';
 import { getHighlightedIndex } from '../store';
 import { isEventFromCurrentTarget } from '../../utils/popups/element';
 import {
@@ -38,6 +39,7 @@ export const ListboxList = React.forwardRef(function ListboxList(
   const { className, render, style, children, ...elementProps } = componentProps;
 
   const store = useListboxRootContext();
+  useWarnMisplacedListboxRootFeatures();
 
   const id = store.useState('id');
   const labelId = store.useState('labelId');
@@ -146,6 +148,7 @@ export const ListboxList = React.forwardRef(function ListboxList(
       if (
         !store.state.highlightItemOnHover ||
         disabled ||
+        store.context.pointerHighlightSuppressed ||
         // The list scrolled under a resting pointer, such as during keyboard navigation.
         isStationaryWebKitPointer(event) ||
         !isEventFromCurrentTarget(event)
@@ -167,7 +170,12 @@ export const ListboxList = React.forwardRef(function ListboxList(
       }
     },
     onMouseLeave(event) {
-      if (!store.state.highlightItemOnHover || disabled || !isEventFromCurrentTarget(event)) {
+      if (
+        !store.state.highlightItemOnHover ||
+        disabled ||
+        store.context.pointerHighlightSuppressed ||
+        !isEventFromCurrentTarget(event)
+      ) {
         return;
       }
       // The highlight follows the pointer, so it doesn't stay behind on the focused item.
