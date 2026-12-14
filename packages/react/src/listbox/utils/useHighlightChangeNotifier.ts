@@ -1,153 +1,87 @@
 'use client';
 import * as React from 'react';
-import { useStableCallback } from '@base-ui/utils/useStableCallback';
 import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
-import { useTimeout } from '@base-ui/utils/useTimeout';
-import { useAnimationFrame } from '@base-ui/utils/useAnimationFrame';
+import { useStableCallback } from '@base-ui/utils/useStableCallback';
+import { createGenericEventDetails } from '../../internals/createBaseUIEventDetails';
+import { getHighlightReason } from '../../utils/getHighlightReason';
+import { getHighlightedIndex } from '../store';
 import type { ListboxStore } from '../store';
-import { afterDomSettle } from './afterDomSettle';
-
-interface ResolvedHighlight<Value> {
-  activeIndex: number | null;
-  value: Value | null;
-  element: HTMLElement | null;
-}
+import type { ListboxRoot } from '../root/ListboxRoot';
 
 /**
- * Manages the `onHighlightChange` callback for the listbox.
+ * Calls `onItemHighlighted` when the highlighted item changes.
  *
- * Subscribes to the store's `activeIndex` and resolves the corresponding
- * item value and DOM element. After reorder operations the composite
- * registry needs two render cycles to settle, so the hook defers
- * reporting until the indices are stable.
+ * Subscribes to the store's highlighted item (the hovered item, or the focused item when the pointer
+ * hasn't taken the highlight away), resolves its value, and derives the reason from the event
+ * recorded by the store.
  */
 export function useHighlightChangeNotifier<Value>(params: {
   store: ListboxStore;
-  onHighlightChange: ((value: Value | null, element: HTMLElement | null) => void) | undefined;
-}): { requestHighlightReconcile: () => void } {
-  const { store, onHighlightChange } = params;
+  onItemHighlighted:
+    | ((
+        highlightedValue: Value | undefined,
+        eventDetails: ListboxRoot.HighlightEventDetails,
+      ) => void)
+    | undefined;
+}): void {
+  const { store, onItemHighlighted } = params;
 
-  const highlightChangeTimeout = useTimeout();
-  const highlightChangeFrame = useAnimationFrame();
-
-  const stableOnHighlightChange = useStableCallback(
-    (highlightedValue: Value | null, highlightedElement: HTMLElement | null) => {
-      onHighlightChange?.(highlightedValue, highlightedElement);
-    },
-  );
-
-  // Keyboard and DnD reorders update activeIndex before the composite registry
-  // and DOM finish re-indexing items. Mark those transitions so the subscription
-  // can skip the provisional callback and only report the settled highlight.
-  const highlightReconcileRequestedRef = React.useRef(false);
-  const [highlightReconcileVersion, setHighlightReconcileVersion] = React.useState(0);
-
-  const requestHighlightReconcile = useStableCallback(() => {
-    highlightReconcileRequestedRef.current = true;
-    setHighlightReconcileVersion((prev) => prev + 1);
-  });
-
-  const lastReportedHighlightRef = React.useRef<ResolvedHighlight<Value> | null>(null);
-
-  const resolveHighlightedItem = useStableCallback((): ResolvedHighlight<Value> => {
-    const activeIndex = store.state.activeIndex;
-
-    if (activeIndex == null) {
-      return { activeIndex: null, value: null, element: null };
-    }
-
-    const itemValue = store.context.valuesRef.current[activeIndex] as Value | undefined;
-    const listEl = store.state.listElement;
-    const element = listEl?.querySelectorAll<HTMLElement>('[role="option"]')[activeIndex] ?? null;
-
-    return {
-      activeIndex,
-      value: itemValue ?? null,
-      element,
-    };
-  });
-
-  const areHighlightsEqual = useStableCallback(
-    (prev: ResolvedHighlight<Value> | null, next: ResolvedHighlight<Value>) => {
-      if (prev == null) {
-        return false;
-      }
-      if (prev.activeIndex !== next.activeIndex || prev.element !== next.element) {
-        return false;
-      }
-      if (prev.value == null || next.value == null) {
-        return prev.value === next.value;
-      }
-      return store.state.isItemEqualToValue(prev.value, next.value);
-    },
-  );
-
-  const reconcileHighlightedItem = useStableCallback(() => {
-    if (!onHighlightChange) {
-      highlightReconcileRequestedRef.current = false;
+  const notify = useStableCallback((index: number, value: Value | undefined) => {
+    if (!onItemHighlighted) {
       return;
     }
-
-    // After a reorder, the highlighted index may point at stale registry data
-    // until the composite finishes re-indexing items. Wait for that work to
-    // settle, then re-resolve the highlighted value/element.
-    afterDomSettle(highlightChangeTimeout, highlightChangeFrame, () => {
-      const nextHighlight = resolveHighlightedItem();
-      highlightReconcileRequestedRef.current = false;
-
-      if (areHighlightsEqual(lastReportedHighlightRef.current, nextHighlight)) {
-        return;
-      }
-
-      lastReportedHighlightRef.current = nextHighlight;
-      stableOnHighlightChange(nextHighlight.value, nextHighlight.element);
-    });
+    const event = store.context.highlightEvent;
+    onItemHighlighted(
+      value,
+      createGenericEventDetails(getHighlightReason(event), event, {
+        index,
+      }) as ListboxRoot.HighlightEventDetails,
+    );
   });
 
-  React.useEffect(() => {
-    if (!onHighlightChange) {
-      lastReportedHighlightRef.current = null;
-      highlightReconcileRequestedRef.current = false;
-      return undefined;
-    }
+  // Nothing is highlighted at position `-1`, which has no value.
+  const lastReportedRef = React.useRef<{ index: number; value: Value | undefined }>({
+    index: -1,
+    value: undefined,
+  });
 
-    lastReportedHighlightRef.current = resolveHighlightedItem();
-
-    return store.subscribe(() => {
-      const nextHighlight = resolveHighlightedItem();
-
-      if (areHighlightsEqual(lastReportedHighlightRef.current, nextHighlight)) {
-        return;
-      }
-
-      if (highlightReconcileRequestedRef.current) {
-        requestHighlightReconcile();
-        return;
-      }
-
-      lastReportedHighlightRef.current = nextHighlight;
-      stableOnHighlightChange(nextHighlight.value, nextHighlight.element);
-    });
-  }, [
-    store,
-    onHighlightChange,
-    requestHighlightReconcile,
-    stableOnHighlightChange,
-    resolveHighlightedItem,
-    areHighlightsEqual,
-  ]);
-
+  // A layout effect, so a highlight made by a layout effect outside the listbox is reported. The
+  // highlighted item is tracked without a listener too, so one added later starts from it.
   useIsoLayoutEffect(() => {
-    if (
-      !onHighlightChange ||
-      !highlightReconcileRequestedRef.current ||
-      lastReportedHighlightRef.current == null
-    ) {
-      return;
+    // `settled` is `false` while rendered items may be registering, when the highlighted position
+    // can briefly have no item. `again` reports an item that was already reported.
+    function report(settled: boolean, again = false) {
+      let index = getHighlightedIndex(store.state) ?? -1;
+      const last = lastReportedRef.current;
+      // The collection can change before focus follows the item to its new index.
+      // Wait for registration to settle before reporting a new value at the same index.
+      if (!settled && index === last.index) {
+        return;
+      }
+      if (index !== -1 && !store.hasItemAt(index)) {
+        if (!settled) {
+          return;
+        }
+        // The tab stop stays on a position after its item is removed, but nothing is highlighted.
+        index = -1;
+      }
+      const value = store.getValueAt(index);
+      // The item at a position can change without the position changing, so the value is compared
+      // too.
+      if (!again && index === last.index && Object.is(value, last.value)) {
+        return;
+      }
+      lastReportedRef.current = { index, value };
+      notify(index, value);
     }
 
-    reconcileHighlightedItem();
-  }, [highlightReconcileVersion, onHighlightChange, reconcileHighlightedItem]);
-
-  return { requestHighlightReconcile };
+    // An item highlighted earlier in this commit, such as by a layout effect inside the listbox.
+    report(true);
+    store.context.reportHighlightedItem = (again) => report(true, again);
+    const unsubscribe = store.subscribe(() => report(false));
+    return () => {
+      unsubscribe();
+      store.context.reportHighlightedItem = undefined;
+    };
+  }, [store, notify]);
 }

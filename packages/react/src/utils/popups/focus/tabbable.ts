@@ -10,18 +10,7 @@ const CANDIDATE_SELECTOR =
   'a[href],button,input,select,textarea,summary,details,iframe,object,embed,[tabindex],[contenteditable]:not([contenteditable="false"]),audio[controls],video[controls]';
 
 function getDetailsSummary(details: Element) {
-  for (const child of Array.from(details.children)) {
-    if (getNodeName(child) === 'summary') {
-      return child;
-    }
-  }
-
-  return null;
-}
-
-function isWithinOpenDetailsSummary(element: Element, details: Element) {
-  const summary = getDetailsSummary(details);
-  return !!summary && (element === summary || contains(summary, element));
+  return Array.from(details.children).find((child) => getNodeName(child) === 'summary');
 }
 
 function isFocusableCandidate(element: Element | null): element is FocusableElement {
@@ -56,7 +45,7 @@ function isFocusableElement(element: Element | null): element is FocusableElemen
       (isAncestor &&
         getNodeName(current) === 'details' &&
         !(current as HTMLDetailsElement).open &&
-        !isWithinOpenDetailsSummary(element, current)) ||
+        !contains(getDetailsSummary(current), element)) ||
       current.hasAttribute('hidden') ||
       (!isSlot && !isVisibleInTabbableTree(current, isAncestor))
     ) {
@@ -141,23 +130,20 @@ function getComposedChildren(container: ParentNode): Element[] {
   return Array.from(container.children);
 }
 
-function appendCandidates(container: ParentNode, list: FocusableElement[]) {
+/**
+ * Appends the composed-tree descendants of `container` that pass `test` to `list`, in tree order.
+ */
+function appendDescendants<T extends Element>(
+  container: ParentNode,
+  test: (element: Element) => element is T,
+  list: T[],
+) {
   getComposedChildren(container).forEach((child) => {
-    if (isFocusableCandidate(child)) {
+    if (test(child)) {
       list.push(child);
     }
 
-    appendCandidates(child, list);
-  });
-}
-
-function appendMatchingElements(container: ParentNode, selector: string, list: HTMLElement[]) {
-  getComposedChildren(container).forEach((child) => {
-    if (isHTMLElement(child) && child.matches(selector)) {
-      list.push(child);
-    }
-
-    appendMatchingElements(child, selector, list);
+    appendDescendants(child, test, list);
   });
 }
 
@@ -167,7 +153,7 @@ export function isTabbable(element: Element | null) {
 
 export function focusable(container: Element) {
   const candidates: FocusableElement[] = [];
-  appendCandidates(container, candidates);
+  appendDescendants(container, isFocusableCandidate, candidates);
   return candidates.filter(isFocusableElement);
 }
 
@@ -217,7 +203,7 @@ export function getTabbableNearElement(
 
   // Keep the anchor's composed-tree position separate from the focusable radio candidates.
   const list: FocusableElement[] = [];
-  appendCandidates(ownerDocument(referenceElement).body, list);
+  appendDescendants(ownerDocument(referenceElement).body, isFocusableCandidate, list);
   const index = list.indexOf(referenceElement as FocusableElement);
   if (index === -1) {
     return null;
@@ -254,7 +240,12 @@ export function disableFocusInside(container: HTMLElement) {
 
 export function enableFocusInside(container: HTMLElement) {
   const elements: HTMLElement[] = [];
-  appendMatchingElements(container, '[data-tabindex]', elements);
+  appendDescendants(
+    container,
+    (element): element is HTMLElement =>
+      isHTMLElement(element) && element.matches('[data-tabindex]'),
+    elements,
+  );
   elements.forEach((element) => {
     const tabindex = element.dataset.tabindex;
     delete element.dataset.tabindex;

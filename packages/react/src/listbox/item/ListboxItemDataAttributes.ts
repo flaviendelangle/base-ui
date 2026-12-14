@@ -3,23 +3,10 @@
  */
 export const selected = 'data-selected';
 /**
- * Present when the listbox item is highlighted.
+ * Present when the listbox item is highlighted, by focus or by the pointer moving over it.
  */
 export const highlighted = 'data-highlighted';
 /**
  * Present when the listbox item is disabled.
  */
 export const disabled = 'data-disabled';
-/**
- * Present when the listbox item is being dragged.
- */
-export const dragging = 'data-dragging';
-/**
- * Present when the listbox item is a drop target.
- */
-export const dropTarget = 'data-drop-target';
-/**
- * Indicates the closest edge when the item is a drop target.
- * The value is `'before'` or `'after'`.
- */
-export const dropTargetEdge = 'data-drop-target-edge';

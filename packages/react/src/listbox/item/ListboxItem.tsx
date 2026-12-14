@@ -2,12 +2,11 @@
 import * as React from 'react';
 import { platform } from '@base-ui/utils/platform';
 import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
-import { useValueAsRef } from '@base-ui/utils/useValueAsRef';
-import { isMouseWithinBounds } from '@base-ui/utils/isMouseWithinBounds';
+import { useRefWithInit } from '@base-ui/utils/useRefWithInit';
 import { ownerDocument } from '@base-ui/utils/owner';
+import { error } from '@base-ui/utils/error';
+import { warn } from '@base-ui/utils/warn';
 import { activeElement, contains } from '@base-ui/utils/shadowDom';
-import { useTimeout } from '@base-ui/utils/useTimeout';
-import { useDirection } from '../../internals/direction-context';
 import type {
   BaseUIComponentProps,
   BaseUIEvent,
@@ -16,87 +15,14 @@ import type {
 } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useButton } from '../../internals/use-button';
-import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
-import { REASONS } from '../../internals/reasons';
-import type { StateAttributesMapping } from '../../internals/getStateAttributesProps';
-import { useCompositeListItem, scrollIntoViewIfNeeded } from '../../internals/composite';
-import { findItemIndex } from '../../internals/itemEquality';
+import { useCompositeListItem } from '../../internals/composite/list/useCompositeListItem';
+import { isStationaryWebKitPointer, isVirtualPointerEvent } from '../../utils/popups/event';
+import { isEventFromCurrentTarget } from '../../utils/popups/element';
+import { isMacToggleKey } from '../utils/listKeyCommand';
 import { useListboxRootContext } from '../root/ListboxRootContext';
 import { ListboxItemContext } from './ListboxItemContext';
-import { useListboxDragAndDropProviderContext } from '../drag-and-drop-provider/ListboxDragAndDropProviderContext';
-import { useListboxGroupContext } from '../group/ListboxGroupContext';
-import { useDragAndDrop } from '../utils/useDragAndDrop';
-import { selectionReducer, isMultipleSelectionMode } from '../utils/selectionReducer';
-import type { SelectionAction } from '../utils/selectionReducer';
 
-function useListItemValueRegistration(params: {
-  index: number;
-  itemValue: any;
-  hasRegistered: boolean;
-  valuesRef: React.RefObject<Array<any>>;
-}) {
-  const { index, itemValue, hasRegistered, valuesRef } = params;
-
-  useIsoLayoutEffect(() => {
-    if (!hasRegistered) {
-      return undefined;
-    }
-
-    const values = valuesRef.current;
-    values[index] = itemValue;
-
-    return () => {
-      delete values[index];
-    };
-  }, [hasRegistered, index, itemValue, valuesRef]);
-}
-
-// Map the raw edge from Pragmatic DnD (top/bottom/left/right) to logical
-// before/after values for the data attribute, so consumers can style with a
-// single pair of selectors regardless of orientation.
-const dropTargetEdgeMapping: StateAttributesMapping<ListboxItemState> = {
-  dropTargetEdge(value) {
-    if (value === 'top' || value === 'left') {
-      return { 'data-drop-target-edge': 'before' };
-    }
-    if (value === 'bottom' || value === 'right') {
-      return { 'data-drop-target-edge': 'after' };
-    }
-    return null;
-  },
-};
-
-function reorderRegistry<T>(
-  registry: React.RefObject<Array<T>>,
-  movedIndices: number[],
-  targetIndex: number,
-  edge: 'before' | 'after',
-) {
-  // Optimistically mirror the external reorder inside the mutable registries so
-  // consecutive keyboard reorders compute against the intended order even
-  // before React commits the parent's updated item array.
-  const current = registry.current;
-  const movedItems = movedIndices.map((movedIndex) => current[movedIndex]);
-
-  let removedBeforeTarget = 0;
-
-  for (let i = movedIndices.length - 1; i >= 0; i -= 1) {
-    const movedIndex = movedIndices[i];
-    current.splice(movedIndex, 1);
-
-    if (movedIndex < targetIndex) {
-      removedBeforeTarget += 1;
-    }
-  }
-
-  const targetIndexInRemaining = targetIndex - removedBeforeTarget;
-  let insertionIndex = edge === 'after' ? targetIndexInRemaining + 1 : targetIndexInRemaining;
-
-  for (let i = 0; i < movedItems.length; i += 1) {
-    current.splice(insertionIndex, 0, movedItems[i]);
-    insertionIndex += 1;
-  }
-}
+const PROP_NAMES = ['value', 'disabled', 'label'] as const;
 
 /**
  * An individual option in the listbox.
@@ -113,117 +39,128 @@ export const ListboxItem = React.memo(
       render,
       className,
       style,
-      value: itemValue = null,
+      value: itemValue,
       label,
-      disabled = false,
+      disabled: disabledProp,
       nativeButton = false,
       ...elementProps
     } = componentProps;
 
-    const textRef = React.useRef<HTMLElement | null>(null);
+    const store = useListboxRootContext();
+    const items = store.useState('items');
+
+    // With `items`, the item's position comes from its value, since a virtualized list renders
+    // only some of the items and their order in the DOM doesn't match their position.
+    const indexFromItems = items ? items.indexOf(itemValue) : undefined;
+
+    // Registered along with the item's position, so that the list reads the value, label and
+    // disabled state of every rendered item at the moment their positions change.
+    const ownDisabled = disabledProp ?? false;
+    const metadata = useRefWithInit(() => ({
+      value: itemValue,
+      disabled: ownDisabled,
+      label,
+    })).current;
+
     const listItem = useCompositeListItem({
       guess: true,
-      label,
-      textRef,
+      index: indexFromItems,
+      metadata,
     });
 
-    const store = useListboxRootContext();
-
-    const groupContext = useListboxGroupContext(true);
-    const dragAndDropContext = useListboxDragAndDropProviderContext(true);
-    const direction = useDirection();
-
-    const highlightTimeout = useTimeout();
-
-    const selectionMode = store.useState('selectionMode');
-    const highlightItemOnHover = store.useState('highlightItemOnHover');
     const rootDisabled = store.useState('disabled');
-    const highlighted = store.useState('isActive', listItem.index);
-    const selected = store.useState('isSelected', listItem.index, itemValue);
-    const isItemEqualToValue = store.useState('isItemEqualToValue');
-    const isDragging = store.useState('isDragging', listItem.index);
-    const isDropTarget = store.useState('isDropTarget', listItem.index);
-    const {
-      disabledItemsRef,
-      groupIdsRef,
-      labelsRef,
-      lastSelectedIndexRef,
-      pointerMoveSuppressedRef,
-      requestHighlightReconcile,
-      setValue,
-      valuesRef,
-    } = store.context;
+    const active = store.useState('isActive', listItem.index);
+    const highlighted = store.useState('isHighlighted', listItem.index);
+    const selected = store.useState('isSelected', itemValue);
 
     const index = listItem.index;
     const hasRegistered = index !== -1;
-    const groupId = groupContext?.groupId;
+    // With `items`, the data decides whether an item is disabled, so the answer doesn't depend on
+    // whether the item is rendered.
+    const itemDisabled = items ? hasRegistered && items.isDisabled(index) : ownDisabled;
+    const disabled = rootDisabled || itemDisabled;
+
+    if (process.env.NODE_ENV !== 'production') {
+      if (items && (disabledProp !== undefined || label !== undefined)) {
+        warn(
+          '<Listbox.Item> ignores the `disabled` and `label` props when <Listbox.Root> has `items`, ' +
+            "because the list must know every item's state and label, including those that aren't " +
+            'rendered. Set them in the data instead, with the `isDisabled` and `getLabel` options ' +
+            'of `withMetadata()`.',
+        );
+      }
+      // Checked after the commit against the root's current `items`, which this render may not
+      // have seen yet when the items and the data change together.
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      React.useEffect(() => {
+        if (store.state.items?.indexOf(itemValue) === -1) {
+          error(
+            `A <Listbox.Item> has the value ${String(itemValue)}, which is not in the \`items\` passed to ` +
+              "<Listbox.Root>, so it can't be highlighted or selected. Give each <Listbox.Item> " +
+              'the value of its item in `items`: the item itself, or what `getValue` returns for it.',
+          );
+        }
+      }, [items, itemValue, store]);
+
+      // Items that register are checked for duplicate values together. A value that changes
+      // afterward is checked here, once every item that changed in the same commit is recorded.
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      const checkedValueRef = React.useRef(itemValue);
+      // eslint-disable-next-line react-hooks/rules-of-hooks
+      React.useEffect(() => {
+        if (Object.is(checkedValueRef.current, itemValue)) {
+          return;
+        }
+        checkedValueRef.current = itemValue;
+        if (listItem.index !== -1) {
+          store.reportDuplicateValue(listItem.index);
+        }
+      }, [itemValue, listItem.index, store]);
+    }
 
     const itemRef = React.useRef<HTMLDivElement | null>(null);
-    const dragHandleRef = React.useRef<HTMLElement | null>(null);
-    const indexRef = useValueAsRef(index);
-    const dragEnabled = dragAndDropContext != null && hasRegistered && !rootDisabled;
-    const dropTargetEnabled = dragEnabled;
-    const preventContextMenuOnAndroid = platform.os.android && dragEnabled && !disabled;
-    const handleContextMenu = React.useCallback((event: BaseUIEvent<React.MouseEvent>) => {
-      event.preventDefault();
-    }, []);
-
-    const { closestEdge } = useDragAndDrop({
-      index,
-      itemValue,
-      itemRef,
-      dragHandleRef,
-      dragEnabled,
-      dropTargetEnabled,
-      disabled,
-      groupId,
-    });
-
-    useListItemValueRegistration({
-      index,
-      itemValue,
-      hasRegistered,
-      valuesRef,
-    });
-
     useIsoLayoutEffect(() => {
-      if (!hasRegistered) {
-        return undefined;
+      const props = { value: itemValue, disabled: ownDisabled, label };
+      const changed = PROP_NAMES.some((name) => !Object.is(metadata[name], props[name]));
+      Object.assign(metadata, props);
+
+      // The list records the items and places the tab stop when they register. Afterward, the tab
+      // stop moves when an item's `value` or `disabled` prop changes.
+      if (!hasRegistered || !changed) {
+        return;
       }
+      store.itemPropsChanged(index, props);
+    }, [hasRegistered, index, itemValue, ownDisabled, label, metadata, store]);
 
-      const disabledItems = disabledItemsRef.current;
-      disabledItems[index] = rootDisabled || disabled;
-
-      return () => {
-        delete disabledItems[index];
-      };
-    }, [disabled, disabledItemsRef, hasRegistered, index, rootDisabled]);
-
-    // Register this item's groupId so the keyboard reorder handler can check
-    // whether the target index belongs to the same group.
+    // The list holds focus while it waits for this item to render, such as after an arrow key
+    // moved past the rendered items of a virtualized list. Take focus from it.
     useIsoLayoutEffect(() => {
-      if (!hasRegistered) {
-        return undefined;
+      if (hasRegistered) {
+        store.itemMounted(index, itemRef.current);
       }
+    }, [hasRegistered, index, store]);
 
-      const groupIds = groupIdsRef.current;
-      groupIds[index] = groupContext?.groupId;
-
+    // The focused item stops rendering when a virtualized list scrolls it out of view, or when
+    // it's removed. The list takes focus in its place, so the keyboard keeps working, and gives it
+    // back once the item renders again, or to another item when it's gone.
+    useIsoLayoutEffect(() => {
+      const element = itemRef.current;
       return () => {
-        delete groupIds[index];
+        // The item's value when it stops rendering, not when the effect ran.
+        store.itemUnmounting(element, metadata.value);
       };
-    }, [hasRegistered, index, groupContext?.groupId, groupIdsRef]);
+    }, [metadata, store]);
 
     const state: ListboxItemState = {
       disabled,
       selected,
       highlighted,
-      dragging: isDragging,
-      dropTarget: isDropTarget,
-      dropTargetEdge: isDropTarget && closestEdge ? closestEdge : null,
     };
 
-    const lastKeyRef = React.useRef<string | null>(null);
+    // Mobile screen readers can dispatch a mouse-like press followed by a zero-detail click.
+    const touchPressRef = React.useRef<'touch' | 'virtual' | null>(null);
+    // Whether the key being held is a repeat of Space or Enter.
+    const repeatedPressRef = React.useRef(false);
 
     const { getButtonProps, buttonRef } = useButton({
       disabled,
@@ -232,321 +169,157 @@ export const ListboxItem = React.memo(
       composite: true,
     });
 
-    /**
-     * Maps a click event (with modifier keys) to a SelectionAction based on
-     * the current selectionMode, then dispatches it through the reducer.
-     */
-    function commitSelection(
-      event: MouseEvent | KeyboardEvent,
-      {
-        shiftKey = false,
-        ctrlKey = false,
-      }: {
-        shiftKey?: boolean | undefined;
-        ctrlKey?: boolean | undefined;
-      } = {},
-    ) {
-      let action: SelectionAction;
-
-      if (shiftKey && isMultipleSelectionMode(selectionMode)) {
-        if (selectionMode === 'explicit-multiple' && ctrlKey) {
-          const anchorIndex = lastSelectedIndexRef.current;
-          action =
-            anchorIndex === null
-              ? { type: 'toggle', index }
-              : { type: 'selectRange', from: anchorIndex, to: index };
-        } else {
-          action = { type: 'extendTo', index, anchorIndex: lastSelectedIndexRef.current };
-        }
-      } else if (selectionMode === 'multiple') {
-        // In 'multiple' mode, every click toggles
-        action = { type: 'toggle', index };
-      } else if (selectionMode === 'explicit-multiple' && ctrlKey) {
-        // In 'explicit-multiple' mode, Ctrl/Cmd+Click toggles
-        action = { type: 'toggle', index };
-      } else {
-        // 'single' or 'explicit-multiple' without modifier → replace
-        action = { type: 'select', index };
-      }
-
-      const currentValue = store.state.value;
-      const nextValue = selectionReducer(
-        action,
-        currentValue,
-        valuesRef.current,
-        disabledItemsRef.current,
-        isItemEqualToValue,
-      );
-      setValue(nextValue, createChangeEventDetails(REASONS.itemPress, event));
-
-      // Update selection anchor (used by Shift+Click range selection)
-      if (action.type !== 'extendTo') {
-        lastSelectedIndexRef.current = index;
-      }
-    }
-
-    /**
-     * Handles Alt+Arrow keyboard reordering for both single-item and
-     * multi-item (selected set) moves.
-     */
-    function handleKeyboardReorder(event: BaseUIEvent<React.KeyboardEvent>, resolvedIndex: number) {
-      const reorderItems = dragAndDropContext?.onItemsReorder;
-      const canDragItem = dragAndDropContext?.canDragItem;
-      const canDropItems = dragAndDropContext?.canDropItems;
-
-      if (
-        !event.altKey ||
-        event.shiftKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        !reorderItems ||
-        !canDragItem ||
-        !canDropItems ||
-        rootDisabled
-      ) {
-        return;
-      }
-      const handleReorderItems = reorderItems;
-      const handleCanDragItem = canDragItem;
-      const handleCanDropItems = canDropItems;
-      const isVertical = store.state.orientation === 'vertical';
-      const moveUp =
-        (isVertical && event.key === 'ArrowUp') || (!isVertical && event.key === 'ArrowLeft');
-      const moveDown =
-        (isVertical && event.key === 'ArrowDown') || (!isVertical && event.key === 'ArrowRight');
-
-      if (!moveUp && !moveDown) {
-        return;
-      }
-
-      event.preventDefault();
-      const reorderEdge = moveUp ? 'before' : 'after';
-      const currentItem = {
-        value: itemValue,
-        index: resolvedIndex,
-        groupId: groupIdsRef.current[resolvedIndex],
-        disabled: disabledItemsRef.current[resolvedIndex] ?? false,
-      };
-
-      if (!handleCanDragItem(currentItem)) {
-        return;
-      }
-
-      // After a keyboard reorder, we need to:
-      // 1. Restore focus if it was lost (cross-group moves cause React to
-      //    unmount/remount the item, moving focus to the document body).
-      // 2. Scroll the moved item into view.
-      // NOTE: This intentionally uses raw setTimeout instead of afterDomSettle
-      // because the item may be unmounted during cross-group moves and a
-      // hook-based cleanup (useTimeout) would cancel the callback.
-      function restoreFocusAndScroll() {
-        setTimeout(() => {
-          const listEl = store.state.listElement;
-          if (!listEl) {
-            pointerMoveSuppressedRef.current = false;
-            return;
-          }
-
-          const doc = ownerDocument(listEl);
-          let target = activeElement(doc) as HTMLElement | null;
-
-          if (!contains(listEl, target)) {
-            target = listEl.querySelector<HTMLElement>('[role="option"][tabindex="0"]');
-            target?.focus();
-          }
-
-          if (target) {
-            scrollIntoViewIfNeeded(listEl, target, direction, store.state.orientation);
-          }
-
-          // Re-enable pointer-move highlighting after the DOM has settled.
-          pointerMoveSuppressedRef.current = false;
-        }, 0);
-      }
-
-      function commitReorder(movedIndices: number[], movedItems: any[], targetIdx: number) {
-        const targetValue = valuesRef.current[targetIdx];
-        if (targetValue === undefined) {
-          return false;
-        }
-
-        const sourceItems = movedIndices.map((movedIndex, itemIndex) => ({
-          value: movedItems[itemIndex],
-          index: movedIndex,
-          groupId: groupIdsRef.current[movedIndex],
-          disabled: disabledItemsRef.current[movedIndex] ?? false,
-        }));
-
-        const targetItem = {
-          value: targetValue,
-          index: targetIdx,
-          groupId: groupIdsRef.current[targetIdx],
-          disabled: disabledItemsRef.current[targetIdx] ?? false,
-        };
-
-        if (!handleCanDropItems(sourceItems, targetItem, reorderEdge)) {
-          return false;
-        }
-
-        // Suppress pointer-move highlighting while the DOM is being
-        // reordered to prevent the item under the pointer from
-        // stealing the highlight.
-        pointerMoveSuppressedRef.current = true;
-        requestHighlightReconcile();
-        reorderRegistry(valuesRef, movedIndices, targetIdx, reorderEdge);
-        reorderRegistry(labelsRef, movedIndices, targetIdx, reorderEdge);
-        reorderRegistry(disabledItemsRef, movedIndices, targetIdx, reorderEdge);
-        reorderRegistry(groupIdsRef, movedIndices, targetIdx, reorderEdge);
-
-        handleReorderItems({
-          items: movedItems,
-          referenceItem: targetValue,
-          edge: reorderEdge,
-          reason: 'keyboard',
-        });
-
-        return true;
-      }
-
-      // In multi-select modes, if the current item is selected, move
-      // all selected items together (preserving relative order).
-      if (isMultipleSelectionMode(selectionMode) && selected) {
-        const currentValue = store.state.value;
-        const eqFn = store.state.isItemEqualToValue;
-        const selectedIndices: number[] = [];
-        for (let i = 0; i < valuesRef.current.length; i += 1) {
-          const v = valuesRef.current[i];
-          if (currentValue.some((sv) => eqFn(v, sv))) {
-            selectedIndices.push(i);
-          }
-        }
-
-        if (selectedIndices.length === 0) {
-          return;
-        }
-
-        const firstIdx = selectedIndices[0];
-        const lastIdx = selectedIndices[selectedIndices.length - 1];
-        const targetIdx = moveUp ? firstIdx - 1 : lastIdx + 1;
-
-        if (targetIdx < 0 || targetIdx >= valuesRef.current.length) {
-          return;
-        }
-
-        const selectedValues = selectedIndices.map((i) => valuesRef.current[i]);
-        if (!commitReorder(selectedIndices, selectedValues, targetIdx)) {
-          return;
-        }
-
-        // Move highlight to follow the initiating item
-        const offsetInSelection = selectedIndices.indexOf(resolvedIndex);
-        const newFirstIdx = moveUp ? firstIdx - 1 : firstIdx + 1;
-        store.set('activeIndex', newFirstIdx + offsetInSelection);
-        restoreFocusAndScroll();
-      } else {
-        // Single-item reorder
-        const targetIdx = moveUp ? resolvedIndex - 1 : resolvedIndex + 1;
-        if (targetIdx < 0 || targetIdx >= valuesRef.current.length) {
-          return;
-        }
-        if (!commitReorder([resolvedIndex], [itemValue], targetIdx)) {
-          return;
-        }
-
-        // Move the highlight to follow the reordered item
-        store.set('activeIndex', targetIdx);
-        restoreFocusAndScroll();
-      }
-    }
-
     function handleItemKeyDown(event: BaseUIEvent<React.KeyboardEvent>) {
-      lastKeyRef.current = event.key;
-      const currentIndex = findItemIndex(valuesRef.current, itemValue, isItemEqualToValue);
-      const resolvedIndex = currentIndex === -1 ? index : currentIndex;
-
-      store.set('activeIndex', resolvedIndex);
-      handleKeyboardReorder(event, resolvedIndex);
+      // The item's button doesn't press it on Option+Space, so it's handled here.
+      if (isMacToggleKey(event, { multiple: store.state.multiple, mac: platform.os.mac })) {
+        event.preventDefault();
+        event.preventBaseUIHandler();
+        // Holding the key presses the item once, not on every repeat.
+        if (!event.repeat) {
+          store.pressItem(index, { shiftKey: event.shiftKey, ctrlKey: true }, event.nativeEvent);
+        }
+      }
     }
 
     const defaultProps: HTMLProps = {
       role: 'option',
       'aria-selected': selected,
-      tabIndex: highlighted ? 0 : -1,
-      onFocus() {
-        store.set('activeIndex', index);
-      },
-      onMouseMove() {
-        if (highlightItemOnHover && !pointerMoveSuppressedRef.current) {
-          store.set('activeIndex', index);
-          itemRef.current?.focus();
+      tabIndex: active && !rootDisabled ? 0 : -1,
+      onFocus(event) {
+        if (!rootDisabled && isEventFromCurrentTarget(event)) {
+          store.focusItem(index, itemValue, event.nativeEvent);
         }
       },
-      onMouseLeave(event) {
+      onBlur(event) {
+        if (!isEventFromCurrentTarget(event)) {
+          return;
+        }
+        // The key's release goes to whatever has focus next, so the repeat ends here.
+        repeatedPressRef.current = false;
+        // Moving focus to another item keeps the highlight; it moves with focus instead. So does
+        // the list holding focus for an item that isn't rendered yet.
+        const listElement = store.state.listElement;
+        const nextTarget = event.relatedTarget;
         if (
-          !highlightItemOnHover ||
-          pointerMoveSuppressedRef.current ||
-          isMouseWithinBounds(event)
+          contains(listElement, nextTarget) &&
+          (nextTarget !== listElement || store.isHoldingFocus())
         ) {
           return;
         }
-
-        highlightTimeout.start(0, () => {
-          if (store.state.activeIndex === index) {
-            store.set('activeIndex', null);
-          }
-        });
+        store.unhighlightItem(event.nativeEvent);
+      },
+      onMouseMove(event) {
+        if (
+          !store.state.highlightItemOnHover ||
+          rootDisabled ||
+          // The list scrolled under a resting pointer, such as during keyboard navigation.
+          isStationaryWebKitPointer(event) ||
+          !isEventFromCurrentTarget(event)
+        ) {
+          return;
+        }
+        const element = itemRef.current;
+        const focusedElement = element ? activeElement(ownerDocument(element)) : null;
+        if (
+          store.hoverItemByPointer(
+            index,
+            {
+              isFocused: focusedElement === element,
+              focusInList: Boolean(element && contains(store.state.listElement, focusedElement)),
+            },
+            event.nativeEvent,
+          )
+        ) {
+          // The pointer is already over the item, so the list doesn't scroll to it. Focus moved by
+          // the pointer doesn't show a focus ring, even after the keyboard was used.
+          element?.focus({ preventScroll: true, focusVisible: false });
+        }
       },
       onKeyDownCapture(event: BaseUIEvent<React.KeyboardEvent>) {
-        if (disabled && !rootDisabled) {
+        if (!isEventFromCurrentTarget(event)) {
+          return;
+        }
+        touchPressRef.current = null;
+        // Holding Space or Enter presses the item once, not on every repeat of the key.
+        repeatedPressRef.current =
+          event.repeat && (event.key === ' ' || event.code === 'Space' || event.key === 'Enter');
+        // A disabled item's button ignores key presses, so they're handled here.
+        if (itemDisabled && !rootDisabled) {
           handleItemKeyDown(event);
         }
       },
       onKeyDown(event: BaseUIEvent<React.KeyboardEvent>) {
-        handleItemKeyDown(event);
+        if (isEventFromCurrentTarget(event)) {
+          handleItemKeyDown(event);
+        }
+      },
+      onKeyUp(event) {
+        if (isEventFromCurrentTarget(event)) {
+          repeatedPressRef.current = false;
+        }
+      },
+      onPointerDown(event) {
+        if (!isEventFromCurrentTarget(event)) {
+          return;
+        }
+        if ((platform.os.android || platform.os.ios) && isVirtualPointerEvent(event.nativeEvent)) {
+          touchPressRef.current = 'virtual';
+        } else {
+          touchPressRef.current = event.pointerType === 'touch' ? 'touch' : null;
+        }
+      },
+      onPointerCancel(event) {
+        if (isEventFromCurrentTarget(event)) {
+          touchPressRef.current = null;
+        }
+      },
+      // Handled while capturing, since a disabled item's button ignores presses.
+      onMouseDownCapture(event) {
+        // A press with a modifier selects items, so it doesn't also select the text between them.
+        // Preventing that also keeps the press from moving focus, so the item takes it.
+        if (
+          !rootDisabled &&
+          event.button === 0 &&
+          store.state.multiple !== false &&
+          (event.shiftKey || event.ctrlKey || event.metaKey) &&
+          isEventFromCurrentTarget(event)
+        ) {
+          event.preventDefault();
+          itemRef.current?.focus({ preventScroll: true, focusVisible: false });
+        }
       },
       onClick(event) {
-        // useButton in composite mode synthesizes a click from keydown (Space/Enter).
-        // lastKeyRef is set in our onKeyDown and cleared below. If lastKeyRef is
-        // null but the event type is 'keydown', it means a synthetic click arrived
-        // without a real keydown we tracked — ignore it to avoid double-selection.
-        if (event.type === 'keydown' && lastKeyRef.current === null) {
+        if (!isEventFromCurrentTarget(event)) {
+          return;
+        }
+        const touch =
+          touchPressRef.current === 'virtual' ||
+          (touchPressRef.current === 'touch' && event.detail > 0);
+        touchPressRef.current = null;
+
+        if (repeatedPressRef.current) {
           return;
         }
 
-        if (disabled || rootDisabled) {
-          return;
-        }
-
-        lastKeyRef.current = null;
-        commitSelection(event.nativeEvent, {
-          shiftKey: event.shiftKey,
-          ctrlKey: event.ctrlKey || event.metaKey,
-        });
+        store.pressItem(
+          index,
+          {
+            shiftKey: event.shiftKey,
+            ctrlKey: event.ctrlKey || event.metaKey,
+            touch,
+          },
+          event.nativeEvent,
+        );
       },
-      onContextMenu: preventContextMenuOnAndroid ? handleContextMenu : undefined,
     };
 
     const element = useRenderElement('div', componentProps, {
       ref: [buttonRef, forwardedRef, listItem.ref, itemRef],
       state,
       props: [defaultProps, elementProps, getButtonProps],
-      stateAttributesMapping: dropTargetEdgeMapping,
     });
 
-    const contextValue: ListboxItemContext = React.useMemo(
-      () => ({
-        selected,
-        indexRef,
-        textRef,
-        dragHandleRef,
-        hasRegistered,
-      }),
-      [selected, indexRef, textRef, dragHandleRef, hasRegistered],
-    );
-
-    return (
-      <ListboxItemContext.Provider value={contextValue}>{element}</ListboxItemContext.Provider>
-    );
+    return <ListboxItemContext.Provider value={selected}>{element}</ListboxItemContext.Provider>;
   }),
 );
 
@@ -563,37 +336,30 @@ export interface ListboxItemState {
    * Whether the item is highlighted.
    */
   highlighted: boolean;
-  /**
-   * Whether the item is currently being dragged.
-   */
-  dragging: boolean;
-  /**
-   * Whether the item is a drop target.
-   */
-  dropTarget: boolean;
-  /**
-   * The edge closest to the pointer when the item is a drop target (`'before'` or `'after'`), or `null`.
-   */
-  dropTargetEdge: string | null;
 }
 
 export interface ListboxItemProps
-  extends
-    NonNativeButtonProps,
-    Omit<BaseUIComponentProps<'div', ListboxItemState>, 'id' | 'draggable'> {
+  extends NonNativeButtonProps, Omit<BaseUIComponentProps<'div', ListboxItemState>, 'id'> {
   children?: React.ReactNode;
   /**
    * A unique value that identifies this listbox item.
-   * @default null
    */
-  value?: any;
+  value: any;
   /**
    * Whether the component should ignore user interaction.
+   *
+   * Ignored when the root has `items`. Use the `isDisabled` option of `withMetadata()`
+   * instead.
    * @default false
    */
   disabled?: boolean | undefined;
   /**
    * Specifies the text label to use when the item is matched during keyboard text navigation.
+   *
+   * Defaults to the item text content if not provided.
+   *
+   * Ignored when the root has `items`. Use the `getLabel` option of `withMetadata()`
+   * instead.
    */
   label?: string | undefined;
 }

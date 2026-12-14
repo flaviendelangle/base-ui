@@ -54,6 +54,7 @@
     "./navigation-menu": "./src/navigation-menu/index.ts",
     "./number-field": "./src/number-field/index.ts",
     "./otp-field": "./src/otp-field/index.ts",
+    "./password-field": "./src/password-field/index.ts",
     "./popover": "./src/popover/index.ts",
     "./preview-card": "./src/preview-card/index.ts",
     "./progress": "./src/progress/index.ts",
@@ -122,7 +123,7 @@
     }
   },
   "scripts": {
-    "prebuild": "rimraf --glob build build-tests build-typecheck published-docs \"*.tsbuildinfo\" && node ./scripts/stagePublishedDocs.mjs",
+    "prebuild": "node ./scripts/stagePublishedDocs.mjs",
     "build": "code-infra build --ignore \"**/*.template.js\" --copy .npmignore --copy \"published-docs/**:docs\" --tsgo",
     "test:package": "publint --pack pnpm && attw --pack ./build --exclude-entrypoints package.json",
     "release": "pnpm build && pnpm publish",
@@ -131,8 +132,6 @@
     "typescript": "tsc -b tsconfig.json"
   },
   "dependencies": {
-    "@atlaskit/pragmatic-drag-and-drop": "^1.7.10",
-    "@atlaskit/pragmatic-drag-and-drop-hitbox": "^1.1.0",
     "@babel/runtime": "^7.29.7 || ^8.0.0",
     "@base-ui/utils": "workspace:*",
     "@floating-ui/react-dom": "^2.1.9",
@@ -142,9 +141,9 @@
   "devDependencies": {
     "@date-fns/tz": "1.5.0",
     "@testing-library/react": "16.3.3",
-    "@testing-library/user-event": "14.6.8",
+    "@testing-library/user-event": "14.6.13",
     "@types/luxon": "3.7.6",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/use-sync-external-store": "1.7.0",
     "clsx": "2.1.1",
@@ -152,14 +151,16 @@
     "luxon": "3.7.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "react-router": "8.5.0",
+    "react-router": "8.5.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "vitest-browser-react": "2.3.0"
   },
   "peerDependencies": {
     "@date-fns/tz": "^1.2.0",
+    "@types/luxon": "^3.0.0",
     "@types/react": "^17 || ^18 || ^19",
     "date-fns": "^4.0.0",
+    "luxon": "^3.0.0",
     "react": "^17 || ^18 || ^19",
     "react-dom": "^17 || ^18 || ^19"
   },
@@ -167,10 +168,16 @@
     "@date-fns/tz": {
       "optional": true
     },
+    "@types/luxon": {
+      "optional": true
+    },
     "@types/react": {
       "optional": true
     },
     "date-fns": {
+      "optional": true
+    },
+    "luxon": {
       "optional": true
     }
   },

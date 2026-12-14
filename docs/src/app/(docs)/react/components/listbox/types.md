@@ -11,28 +11,18 @@ Doesn't render its own HTML element.
 
 **Root Props:**
 
-| Prop                 | Type                                                                        | Default      | Description                                                                                                                                                                                                                                                                                                              |
-| :------------------- | :-------------------------------------------------------------------------- | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| name                 | `string`                                                                    | -            | Identifies the field when a form is submitted.                                                                                                                                                                                                                                                                           |
-| defaultValue         | `Value[]`                                                                   | -            | The uncontrolled value of the listbox when it's initially rendered. To render a controlled listbox, use the `value` prop instead.                                                                                                                                                                                        |
-| value                | `Value[]`                                                                   | -            | The value of the listbox. Use when controlled. Always an array.                                                                                                                                                                                                                                                          |
-| onValueChange        | `((value: Value[], eventDetails: Listbox.Root.ChangeEventDetails) => void)` | -            | Event handler called when the value of the listbox changes.                                                                                                                                                                                                                                                              |
-| highlightItemOnHover | `boolean`                                                                   | `true`       | Whether moving the pointer over items should highlight them.                                                                                                                                                                                                                                                             |
-| actionsRef           | `React.Ref<Listbox.Root.Actions<Value>>`                                    | -            | A ref to imperative actions.                                                                                                                                                                                                                                                                                             |
-| isItemEqualToValue   | `((itemValue: Value, value: Value) => boolean)`                             | -            | Custom comparison logic used to determine if a listbox item value matches the current selected value.&#xA;Defaults to `Object.is` comparison.                                                                                                                                                                            |
-| itemToStringLabel    | `((itemValue: Value) => string)`                                            | -            | Converts an object value to a string label for display.                                                                                                                                                                                                                                                                  |
-| itemToStringValue    | `((itemValue: Value) => string)`                                            | -            | Converts an object value to a string representation for form submission.                                                                                                                                                                                                                                                 |
-| loading              | `boolean`                                                                   | `false`      | Whether items are currently being loaded.                                                                                                                                                                                                                                                                                |
-| loopFocus            | `boolean`                                                                   | `true`       | Whether keyboard navigation loops back to the first/last item.                                                                                                                                                                                                                                                           |
-| onHighlightChange    | `((value: Value \| null, element: HTMLElement \| null) => void)`            | -            | Event handler called when the highlighted item changes.&#xA;Receives the highlighted item's value and DOM element, or `null` for both&#xA;when no item is highlighted.                                                                                                                                                   |
-| onLoadMore           | `(() => void)`                                                              | -            | Event handler called when more items should be loaded.                                                                                                                                                                                                                                                                   |
-| selectionMode        | `SelectionMode`                                                             | `'single'`   | Determines how user interactions affect the selection. `'single'` — Only one item can be selected at a time.`'multiple'` — Clicking toggles items. Shift+Click selects a range.`'explicit-multiple'` — Like a file browser: plain click replaces the selection,&#xA;Ctrl/Cmd+Click toggles, Shift+Click selects a range. |
-| disabled             | `boolean`                                                                   | `false`      | Whether the component should ignore user interaction.                                                                                                                                                                                                                                                                    |
-| required             | `boolean`                                                                   | `false`      | Whether the user must choose a value before submitting a form.                                                                                                                                                                                                                                                           |
-| orientation          | `'vertical' \| 'horizontal'`                                                | `'vertical'` | The orientation of the listbox for keyboard navigation.                                                                                                                                                                                                                                                                  |
-| inputRef             | `React.Ref<HTMLInputElement>`                                               | -            | A ref to access the hidden input element.                                                                                                                                                                                                                                                                                |
-| id                   | `string`                                                                    | -            | The id of the Listbox.                                                                                                                                                                                                                                                                                                   |
-| children             | `React.ReactNode`                                                           | -            | -                                                                                                                                                                                                                                                                                                                        |
+| Prop                 | Type                                                                                                        | Default      | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| :------------------- | :---------------------------------------------------------------------------------------------------------- | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| defaultValue         | `Value[] \| Value \| null`                                                                                  | -            | The uncontrolled value of the listbox when it's initially rendered. To render a controlled listbox, use the `value` prop instead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| value                | `Value[] \| Value \| null`                                                                                  | -            | The value of the listbox. Use when controlled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| onValueChange        | `((value: Value[] \| Value \| null, eventDetails: ListboxPreview.Root.ChangeEventDetails) => void)`         | -            | Event handler called when the value of the listbox changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| highlightItemOnHover | `boolean`                                                                                                   | `true`       | Whether moving the pointer over items should highlight them.&#xA;No item is highlighted once the pointer moves off the items, until a key is pressed or focus moves.&#xA;Disabling this prop allows CSS `:hover` to be differentiated from the `:focus` (`data-highlighted`) state.&#xA;While focus is in the listbox, the hovered item also receives focus, except with `multiple="opt-in"`.&#xA;The pointer never takes focus from outside the listbox.                                                                                                                                                                                                                                                                                                                                                                         |
+| items                | `readonly Value[] \| ListboxItemCollection<any, Value>`                                                     | -            | Every item in the list, including those that aren't rendered, so keyboard navigation,&#xA;typeahead and selection can reach them in a virtualized list.&#xA;Can be an array of strings or numbers, each of which is an item's value and label, or a&#xA;collection created by `Listbox.createItems(data).withMetadata()` for objects or groups of items.&#xA;Pass the same array or collection on every render, since a new one makes every item render again.                                                                                                                                                                                                                                                                                                                                                                    |
+| multiple             | `boolean \| 'opt-in'`                                                                                       | `false`      | Whether multiple items can be selected, and how selecting an item affects the current selection. `false`: only one item can be selected.`true`: each item is toggled independently.`'opt-in'`: selecting an item moves the current selection to it, and users hold a modifier key&#xA;to select more than one item. On touch devices, where there are no modifier keys, it behaves&#xA;like `true`.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| onItemHighlighted    | `((highlightedValue: Value \| undefined, eventDetails: ListboxPreview.Root.HighlightEventDetails) => void)` | -            | Callback fired when an item is highlighted or unhighlighted.&#xA;Receives the highlighted item value (or `undefined` if no item is highlighted) and event details with a `reason` property describing why the highlight changed.&#xA;The `reason` can be: `'keyboard'`: the highlight changed due to keyboard navigation or typeahead.`'pointer'`: the highlight changed due to pointer hovering. The event may be a `MouseEvent`&#xA;rather than a `PointerEvent`.`'none'`: the highlight changed for another reason, such as an item receiving or losing focus. With `items`, the highlighted item may not be rendered yet, so scroll it into view. It's&#xA;reported again when the user presses Space or Enter after it scrolled out of the rendered&#xA;items.&#xA;`eventDetails.index` is `-1` when no item is highlighted. |
+| disabled             | `boolean`                                                                                                   | `false`      | Whether the component should ignore user interaction.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| orientation          | `'vertical' \| 'horizontal'`                                                                                | `'vertical'` | The orientation of the listbox for keyboard navigation.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| children             | `React.ReactNode`                                                                                           | -            | -                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Root.Props
 
@@ -41,38 +31,21 @@ Re-export of [Root](#root) props.
 ### Root.State
 
 ```typescript
-type ListboxRootState = {};
-```
-
-### Root.Actions
-
-```typescript
-type ListboxRootActions<Value> = {
-  /**
-   * Sets the highlighted item by value. Focuses the item and scrolls it into view.
-   * Useful when reordering items externally and needing to restore highlight.
-   *
-   * When called after a reorder, pass the item's DOM element as the second
-   * argument for reliable matching — the element reference survives React's
-   * keyed reconciliation even when its position changes.
-   */
-  highlightValue: (value: Value, element?: HTMLElement | null) => void;
-};
+type ListboxPreviewRootState = {};
 ```
 
 ### Root.ChangeEventReason
 
 ```typescript
-type ListboxRootChangeEventReason = 'item-press' | 'list-navigation' | 'none';
+type ListboxPreviewRootChangeEventReason = 'item-press' | 'list-navigation';
 ```
 
 ### Root.ChangeEventDetails
 
 ```typescript
-type ListboxRootChangeEventDetails = (
+type ListboxPreviewRootChangeEventDetails = (
   | { reason: 'item-press'; event: MouseEvent | KeyboardEvent | PointerEvent }
   | { reason: 'list-navigation'; event: KeyboardEvent }
-  | { reason: 'none'; event: Event }
 ) & {
   /** Cancels Base UI from handling the event. */
   cancel: () => void;
@@ -82,9 +55,29 @@ type ListboxRootChangeEventDetails = (
   isCanceled: boolean;
   /** Indicates whether the event is allowed to propagate. */
   isPropagationAllowed: boolean;
-  /** The element that triggered the event, if applicable. */
+  /**
+   * The element that triggered the event, if applicable.
+   * When a popup closes for a reason that names no element, such as Escape or an outside press,
+   * this is the trigger the popup was opened from, as long as it's still in the document.
+   * Navigation Menu leaves it unset.
+   */
   trigger: Element | undefined;
 };
+```
+
+### Root.HighlightEventReason
+
+```typescript
+type ListboxPreviewRootHighlightEventReason = 'keyboard' | 'pointer' | 'none';
+```
+
+### Root.HighlightEventDetails
+
+```typescript
+type ListboxPreviewRootHighlightEventDetails =
+  | { reason: 'none'; event: Event; index: number }
+  | { reason: 'keyboard'; event: KeyboardEvent; index: number }
+  | { reason: 'pointer'; event: MouseEvent | PointerEvent; index: number };
 ```
 
 ### List
@@ -94,18 +87,19 @@ Renders a `<div>` element.
 
 **List Props:**
 
-| Prop      | Type                                                                                       | Default | Description                                                                                                                                                                                   |
-| :-------- | :----------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.List.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.List.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.List.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                              | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| children  | `React.ReactNode \| ((item: any, index: number) => React.ReactNode)`                              | -       | The items of the list. A function renders each of the root's `items`: it receives an item, or&#xA;a group when the items are grouped, and its index.                                          |
+| className | `string \| ((state: ListboxPreview.List.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.List.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.List.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 **List Data Attributes:**
 
-| Attribute        | Type | Description                               |
-| :--------------- | :--- | :---------------------------------------- |
-| data-orientation | -    | Indicates the orientation of the listbox. |
-| data-disabled    | -    | Present when the listbox is disabled.     |
+| Attribute        | Type                         | Description                               |
+| :--------------- | :--------------------------- | :---------------------------------------- |
+| data-orientation | `'horizontal' \| 'vertical'` | Indicates the orientation of the listbox. |
+| data-disabled    | -                            | Present when the listbox is disabled.     |
 
 ### List.Props
 
@@ -114,7 +108,7 @@ Re-export of [List](#list) props.
 ### List.State
 
 ```typescript
-type ListboxListState = {
+type ListboxPreviewListState = {
   /** Whether the listbox is disabled. */
   disabled: boolean;
   /** The orientation of the listbox. */
@@ -129,27 +123,24 @@ Renders a `<div>` element.
 
 **Item Props:**
 
-| Prop         | Type                                                                                       | Default | Description                                                                                                                                                                                   |
-| :----------- | :----------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| label        | `string`                                                                                   | -       | Specifies the text label to use when the item is matched during keyboard text navigation.                                                                                                     |
-| value        | `any`                                                                                      | `null`  | A unique value that identifies this listbox item.                                                                                                                                             |
-| nativeButton | `boolean`                                                                                  | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                          |
-| disabled     | `boolean`                                                                                  | `false` | Whether the component should ignore user interaction.                                                                                                                                         |
-| children     | `React.ReactNode`                                                                          | -       | -                                                                                                                                                                                             |
-| className    | `string \| ((state: Listbox.Item.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style        | `React.CSSProperties \| ((state: Listbox.Item.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render       | `ReactElement \| ((props: HTMLProps, state: Listbox.Item.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop         | Type                                                                                              | Default | Description                                                                                                                                                                                                                                |
+| :----------- | :------------------------------------------------------------------------------------------------ | :------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| label        | `string`                                                                                          | -       | Specifies the text label to use when the item is matched during keyboard text navigation. Defaults to the item text content if not provided. Ignored when the root has `items`. Use the `getLabel` option of `withMetadata()`&#xA;instead. |
+| value\*      | `any`                                                                                             | -       | A unique value that identifies this listbox item.                                                                                                                                                                                          |
+| nativeButton | `boolean`                                                                                         | `false` | Whether the component renders a native `<button>` element when replacing it&#xA;via the `render` prop.&#xA;Set to `true` if the rendered element is a native button.                                                                       |
+| disabled     | `boolean`                                                                                         | `false` | Whether the component should ignore user interaction. Ignored when the root has `items`. Use the `isDisabled` option of `withMetadata()`&#xA;instead.                                                                                      |
+| children     | `React.ReactNode`                                                                                 | -       | -                                                                                                                                                                                                                                          |
+| className    | `string \| ((state: ListboxPreview.Item.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                                                                   |
+| style        | `React.CSSProperties \| ((state: ListboxPreview.Item.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                                                                |
+| render       | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Item.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render.                                              |
 
 **Item Data Attributes:**
 
-| Attribute             | Type | Description                                                                                          |
-| :-------------------- | :--- | :--------------------------------------------------------------------------------------------------- |
-| data-selected         | -    | Present when the listbox item is selected.                                                           |
-| data-highlighted      | -    | Present when the listbox item is highlighted.                                                        |
-| data-dragging         | -    | Present when the listbox item is being dragged.                                                      |
-| data-disabled         | -    | Present when the listbox item is disabled.                                                           |
-| data-drop-target      | -    | Present when the listbox item is a drop target.                                                      |
-| data-drop-target-edge | -    | Indicates the closest edge when the item is a drop target.&#xA;The value is `'before'` or `'after'`. |
+| Attribute        | Type | Description                                                                              |
+| :--------------- | :--- | :--------------------------------------------------------------------------------------- |
+| data-selected    | -    | Present when the listbox item is selected.                                               |
+| data-highlighted | -    | Present when the listbox item is highlighted, by focus or by the pointer moving over it. |
+| data-disabled    | -    | Present when the listbox item is disabled.                                               |
 
 ### Item.Props
 
@@ -158,19 +149,13 @@ Re-export of [Item](#item) props.
 ### Item.State
 
 ```typescript
-type ListboxItemState = {
+type ListboxPreviewItemState = {
   /** Whether the item should ignore user interaction. */
   disabled: boolean;
   /** Whether the item is selected. */
   selected: boolean;
   /** Whether the item is highlighted. */
   highlighted: boolean;
-  /** Whether the item is currently being dragged. */
-  dragging: boolean;
-  /** Whether the item is a drop target. */
-  dropTarget: boolean;
-  /** The edge closest to the pointer when the item is a drop target (`'before'` or `'after'`), or `null`. */
-  dropTargetEdge: string | null;
 };
 ```
 
@@ -181,11 +166,11 @@ Renders a `<div>` element.
 
 **Group Props:**
 
-| Prop      | Type                                                                                        | Default | Description                                                                                                                                                                                   |
-| :-------- | :------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.Group.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.Group.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.Group.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                               | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.Group.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.Group.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Group.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### Group.Props
 
@@ -194,7 +179,7 @@ Re-export of [Group](#group) props.
 ### Group.State
 
 ```typescript
-type ListboxGroupState = {};
+type ListboxPreviewGroupState = {};
 ```
 
 ### GroupLabel
@@ -204,11 +189,11 @@ Renders a `<div>` element.
 
 **GroupLabel Props:**
 
-| Prop      | Type                                                                                             | Default | Description                                                                                                                                                                                   |
-| :-------- | :----------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.GroupLabel.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.GroupLabel.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.GroupLabel.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                                    | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------------ | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.GroupLabel.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.GroupLabel.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.GroupLabel.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### GroupLabel.Props
 
@@ -217,7 +202,7 @@ Re-export of [GroupLabel](#grouplabel) props.
 ### GroupLabel.State
 
 ```typescript
-type ListboxGroupLabelState = {};
+type ListboxPreviewGroupLabelState = {};
 ```
 
 ### Label
@@ -227,11 +212,11 @@ Renders a `<div>` element.
 
 **Label Props:**
 
-| Prop      | Type                                                                                   | Default | Description                                                                                                                                                                                   |
-| :-------- | :------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: FieldRootState) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: FieldRootState) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: FieldRootState) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop      | Type                                                                                               | Default | Description                                                                                                                                                                                   |
+| :-------- | :------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| className | `string \| ((state: ListboxPreview.Label.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style     | `React.CSSProperties \| ((state: ListboxPreview.Label.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| render    | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.Label.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
 
 ### Label.Props
 
@@ -240,43 +225,7 @@ Re-export of [Label](#label) props.
 ### Label.State
 
 ```typescript
-type ListboxLabelState = {
-  /** Whether the component should ignore user interaction. */
-  disabled: boolean;
-  /** Whether the field has been touched. */
-  touched: boolean;
-  /** Whether the field value has changed from its initial value. */
-  dirty: boolean;
-  /** Whether the field is valid. */
-  valid: boolean | null;
-  /** Whether the field has a value. */
-  filled: boolean;
-  /** Whether the field is focused. */
-  focused: boolean;
-};
-```
-
-### ItemText
-
-A text label of the listbox item.
-Renders a `<div>` element.
-
-**ItemText Props:**
-
-| Prop      | Type                                                                                           | Default | Description                                                                                                                                                                                   |
-| :-------- | :--------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.ItemText.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.ItemText.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.ItemText.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
-
-### ItemText.Props
-
-Re-export of [ItemText](#itemtext) props.
-
-### ItemText.State
-
-```typescript
-type ListboxItemTextState = {};
+type ListboxPreviewLabelState = {};
 ```
 
 ### ItemIndicator
@@ -286,13 +235,21 @@ Renders a `<span>` element.
 
 **ItemIndicator Props:**
 
-| Prop        | Type                                                                                                | Default | Description                                                                                                                                                                                   |
-| :---------- | :-------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| children    | `React.ReactNode`                                                                                   | -       | -                                                                                                                                                                                             |
-| className   | `string \| ((state: Listbox.ItemIndicator.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style       | `React.CSSProperties \| ((state: Listbox.ItemIndicator.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| keepMounted | `boolean`                                                                                           | -       | Whether to keep the HTML element in the DOM when the item is not selected.                                                                                                                    |
-| render      | `ReactElement \| ((props: HTMLProps, state: Listbox.ItemIndicator.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+| Prop        | Type                                                                                                       | Default | Description                                                                                                                                                                                   |
+| :---------- | :--------------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| children    | `React.ReactNode`                                                                                          | -       | -                                                                                                                                                                                             |
+| className   | `string \| ((state: ListboxPreview.ItemIndicator.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
+| style       | `React.CSSProperties \| ((state: ListboxPreview.ItemIndicator.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
+| keepMounted | `boolean`                                                                                                  | `false` | Whether to keep the HTML element in the DOM when the item is not selected.                                                                                                                    |
+| render      | `ReactElement \| ((props: HTMLProps, state: ListboxPreview.ItemIndicator.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
+
+**ItemIndicator Data Attributes:**
+
+| Attribute           | Type | Description                                     |
+| :------------------ | :--- | :---------------------------------------------- |
+| data-selected       | -    | Present when the listbox item is selected.      |
+| data-starting-style | -    | Present when the indicator begins animating in. |
+| data-ending-style   | -    | Present when the indicator is animating out.    |
 
 ### ItemIndicator.Props
 
@@ -301,7 +258,7 @@ Re-export of [ItemIndicator](#itemindicator) props.
 ### ItemIndicator.State
 
 ```typescript
-type ListboxItemIndicatorState = {
+type ListboxPreviewItemIndicatorState = {
   /** Whether the item is selected. */
   selected: boolean;
   /** The transition status of the component. */
@@ -309,189 +266,219 @@ type ListboxItemIndicatorState = {
 };
 ```
 
-### DragAndDropProvider
+### createItems
 
-Enables drag-and-drop reordering when rendered inside `Listbox.Root`.
-Renders no DOM element of its own.
+Starts a collection for the root's `items` prop from data of any shape. Call `withMetadata()`
+on the result to say how an item's value and label are read, which returns the collection.
+Items are identified by the value `getValue` returns, and a virtualized list reaches items that
+aren't rendered.
 
-**DragAndDropProvider Props:**
+For groups of items, call `withGroups()` first.
 
-| Prop           | Type                                                                                                                                         | Default | Description                                                                                                                                                                                                                               |
-| :------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| canDrag        | `((item: ListboxDragAndDropItem<Value>) => boolean)`                                                                                         | -       | Determines whether a given item can initiate drag-and-drop.&#xA;Defaults to allowing all non-disabled items.                                                                                                                              |
-| canDrop        | `((sourceItems: ListboxDragAndDropItem<Value>[], targetItem: ListboxDragAndDropItem<Value>, edge: ListboxDragAndDropTargetEdge) => boolean)` | -       | Determines whether the dragged items can be dropped relative to a target item.&#xA;Defaults to allowing all drops.                                                                                                                        |
-| onItemsReorder | `((event: ListboxDragAndDropProviderOnItemsReorderEvent<Value>) => void)`                                                                    | -       | Event handler called when items are reordered via drag-and-drop or keyboard.&#xA;`items` contains the moved item(s). `referenceItem` is the item that was&#xA;dropped on or moved next to, and `edge` indicates placement relative to it. |
-| children       | `React.ReactNode`                                                                                                                            | -       | -                                                                                                                                                                                                                                         |
+Create static collections at module scope, and wrap dynamic ones in `React.useMemo()` keyed by
+their data.
 
-### DragAndDropProvider.Props
+**Parameters:**
 
-Re-export of [DragAndDropProvider](#draganddropprovider) props.
+| Parameter | Type                           | Default | Description                                                              |
+| :-------- | :----------------------------- | :------ | :----------------------------------------------------------------------- |
+| data      | `readonly Item[] \| undefined` | -       | The items or the groups of items, or `undefined` while they are loading. |
 
-### DragAndDropProvider.State
+**Return Value:**
 
-```typescript
-type ListboxDragAndDropProviderState = {};
+```tsx
+type ReturnValue = ListboxItemsBuilder<Item>;
 ```
 
-### ItemDragHandle
+### ListboxItemCollection
 
-A drag handle within a listbox item for initiating drag-and-drop reordering.
-Renders a `<div>` element.
+A collection created by `Listbox.createItems(data).withMetadata()`. Pass it to the root's
+`items` prop.
 
-When placed inside a `Listbox.Item` within `Listbox.DragAndDropProvider`,
-the drag operation will be restricted to start only from this handle
-whenever the provider allows dragging for that item.
+`Value` is the type `getValue` returns, which is what an item's `value` is.
 
-**ItemDragHandle Props:**
-
-| Prop      | Type                                                                                                 | Default | Description                                                                                                                                                                                   |
-| :-------- | :--------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className | `string \| ((state: Listbox.ItemDragHandle.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style     | `React.CSSProperties \| ((state: Listbox.ItemDragHandle.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| render    | `ReactElement \| ((props: HTMLProps, state: Listbox.ItemDragHandle.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
-
-### ItemDragHandle.Props
-
-Re-export of [ItemDragHandle](#itemdraghandle) props.
-
-### ItemDragHandle.State
+**Methods:**
 
 ```typescript
-type ListboxItemDragHandleState = {};
+function get(value: Value): Item | undefined;
 ```
 
-### LoadingTrigger
-
-A sentinel element that triggers loading more items when scrolled into view.
-Renders a `<div>` element.
-
-Place at the end of the listbox items. When it becomes visible in the
-scrollable list container, the `onLoadMore` callback on `Listbox.Root` is called.
-
-**LoadingTrigger Props:**
-
-| Prop        | Type                                                                                                 | Default | Description                                                                                                                                                                                   |
-| :---------- | :--------------------------------------------------------------------------------------------------- | :------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| className   | `string \| ((state: Listbox.LoadingTrigger.State) => string \| undefined)`                           | -       | CSS class applied to the element, or a function that&#xA;returns a class based on the component's state.                                                                                      |
-| style       | `React.CSSProperties \| ((state: Listbox.LoadingTrigger.State) => React.CSSProperties \| undefined)` | -       | Style applied to the element, or a function that&#xA;returns a style object based on the component's state.                                                                                   |
-| keepMounted | `boolean`                                                                                            | -       | Whether to keep the HTML element in the DOM when not loading.                                                                                                                                 |
-| render      | `ReactElement \| ((props: HTMLProps, state: Listbox.LoadingTrigger.State) => ReactElement)`          | -       | Allows you to replace the component's HTML element&#xA;with a different tag, or compose it with another component. Accepts a `ReactElement` or a function that returns the element to render. |
-
-### LoadingTrigger.Props
-
-Re-export of [LoadingTrigger](#loadingtrigger) props.
-
-### LoadingTrigger.State
+Returns the item with a value, or `undefined` when there's none.
 
 ```typescript
-type ListboxLoadingTriggerState = {
-  /** Whether items are currently being loaded. */
-  loading: boolean;
-};
+function map(callback: (item: Item, index: number) => Result): Result[];
 ```
+
+Calls a function for each item, in order, and returns the results. Use it to render the items,
+so they stay in the collection's order. The items of grouped data are visited without their
+groups.
+
+### ListboxItemsBuilder
+
+The result of `Listbox.createItems()`. It becomes a collection once `withMetadata()` is called.
+
+**Methods:**
+
+```typescript
+function withGroups(
+  options: CreateListboxGroupsOptions<Item, Child>,
+): ListboxItemsMetadataBuilder<Child>;
+```
+
+Treats the data as groups of items. A group's items are the array `getChildren` returns, and
+`withMetadata()` then describes those items.
+
+```typescript
+function withMetadata(
+  options: CreateListboxItemsOptions<Item, ListboxPrimitiveValue>,
+): ListboxItemCollection<Item, ListboxPrimitiveValue>;
+```
+
+Sets how the listbox reads an item's value, label and disabled state, and returns the
+collection to pass to the root's `items` prop.
+
+### ListboxItemsMetadataBuilder
+
+Grouped data whose items `withMetadata()` still has to describe. Returned by `withGroups()`.
+
+**Methods:**
+
+```typescript
+function withMetadata(
+  options: CreateListboxItemsOptions<Item, ListboxPrimitiveValue>,
+): ListboxItemCollection<Item, ListboxPrimitiveValue>;
+```
+
+Sets how the listbox reads an item's value, label and disabled state, and returns the
+collection to pass to the root's `items` prop.
 
 ## Additional Types
 
-### ListboxItemDataAttributes
+### CreateListboxGroupsOptions
+
+```typescript
+type CreateListboxGroupsOptions<Group, Item> = {
+  /** Returns the items of a group. */
+  getChildren: (group: Group) => Item[];
+};
+```
+
+### CreateListboxItemsOptions
+
+```typescript
+type CreateListboxItemsOptions<Item, Key extends ListboxPrimitiveValue> = {
+  /**
+   * Projects an item to the primitive value that identifies it. Each item must derive a unique
+   * value. Prefer stable IDs from your application data.
+   *
+   * Give each `Listbox.Item` this value as its `value`. The selection holds the same values.
+   */
+  getValue: (item: Item) => Key;
+  /** Projects an item to the label used for typeahead. */
+  getLabel: (item: Item) => string;
+  /**
+   * Whether an item is disabled. Users can't select a disabled item, including with Ctrl/Cmd+A or
+   * a range that reaches items that aren't rendered. With multiple selection, they can't deselect
+   * one either.
+   * @default () => false
+   */
+  isDisabled?: (item: Item) => boolean;
+};
+```
+
+### ListboxPreviewItemDataAttributes
 
 Data attributes of [Item](#item).
 
 ```typescript
-declare namespace ListboxItemDataAttributes {
+declare namespace ListboxPreviewItemDataAttributes {
   /** Present when the listbox item is selected. */
   const selected: 'data-selected';
-  /** Present when the listbox item is highlighted. */
+  /** Present when the listbox item is highlighted, by focus or by the pointer moving over it. */
   const highlighted: 'data-highlighted';
   /** Present when the listbox item is disabled. */
   const disabled: 'data-disabled';
-  /** Present when the listbox item is being dragged. */
-  const dragging: 'data-dragging';
-  /** Present when the listbox item is a drop target. */
-  const dropTarget: 'data-drop-target';
-  /**
-   * Indicates the closest edge when the item is a drop target.
-   * The value is `'before'` or `'after'`.
-   */
-  const dropTargetEdge: 'data-drop-target-edge';
 }
 ```
 
-### ListboxListDataAttributes
+### ListboxPreviewItemIndicatorDataAttributes
+
+Data attributes of [ItemIndicator](#itemindicator).
+
+```typescript
+declare namespace ListboxPreviewItemIndicatorDataAttributes {
+  /** Present when the listbox item is selected. */
+  const selected: 'data-selected';
+  /** Present when the indicator begins animating in. */
+  const startingStyle: 'data-starting-style';
+  /** Present when the indicator is animating out. */
+  const endingStyle: 'data-ending-style';
+}
+```
+
+### ListboxPreviewListDataAttributes
 
 Data attributes of [List](#list).
 
 ```typescript
-declare namespace ListboxListDataAttributes {
+declare namespace ListboxPreviewListDataAttributes {
   /** Present when the listbox is disabled. */
   const disabled: 'data-disabled';
-  /** Indicates the orientation of the listbox. */
+  /**
+   * Indicates the orientation of the listbox.
+   * @type 'horizontal' | 'vertical'
+   */
   const orientation: 'data-orientation';
 }
 ```
 
-### SelectionMode
-
-The selection mode determines how user interactions (clicks, keyboard)
-affect the selected items in the listbox.
-
-- `'single'` — Only one item can be selected at a time. Clicking replaces the selection.
-- `'multiple'` — Clicking toggles items. Shift+Click selects a range.
-- `'explicit-multiple'` — Like a file browser: clicking replaces the selection,
-  Ctrl/Cmd+Click toggles individual items, Shift+Click selects a range.
+### ListboxPrimitiveValue
 
 ```typescript
-type SelectionMode = 'single' | 'multiple' | 'explicit-multiple';
-```
-
-## External Types
-
-### ListboxDragAndDropTargetEdge
-
-```typescript
-type ListboxDragAndDropTargetEdge = 'before' | 'after';
+type ListboxPrimitiveValue = string | number | bigint | boolean;
 ```
 
 ## Export Groups
 
-- `Listbox.Root`: `Listbox.Root`, `Listbox.Root.Props`, `Listbox.Root.State`, `Listbox.Root.Actions`, `Listbox.Root.ChangeEventReason`, `Listbox.Root.ChangeEventDetails`
-- `Listbox.Label`: `Listbox.Label`, `Listbox.Label.State`, `Listbox.Label.Props`
-- `Listbox.List`: `Listbox.List`, `Listbox.List.Props`, `Listbox.List.State`
-- `Listbox.Item`: `Listbox.Item`, `Listbox.Item.State`, `Listbox.Item.Props`
-- `Listbox.ItemIndicator`: `Listbox.ItemIndicator`, `Listbox.ItemIndicator.State`, `Listbox.ItemIndicator.Props`
-- `Listbox.ItemText`: `Listbox.ItemText`, `Listbox.ItemText.State`, `Listbox.ItemText.Props`
-- `Listbox.ItemDragHandle`: `Listbox.ItemDragHandle`, `Listbox.ItemDragHandle.State`, `Listbox.ItemDragHandle.Props`
-- `Listbox.DragAndDropProvider`: `Listbox.DragAndDropProvider`, `Listbox.DragAndDropProvider.Props`, `Listbox.DragAndDropProvider.State`
-- `Listbox.Group`: `Listbox.Group`, `Listbox.Group.State`, `Listbox.Group.Props`
-- `Listbox.GroupLabel`: `Listbox.GroupLabel`, `Listbox.GroupLabel.State`, `Listbox.GroupLabel.Props`
-- `Listbox.LoadingTrigger`: `Listbox.LoadingTrigger`, `Listbox.LoadingTrigger.State`, `Listbox.LoadingTrigger.Props`
-- `Default`: `SelectionMode`, `ListboxListDataAttributes`, `ListboxItemDataAttributes`, `ListboxRootActions`, `ListboxRootProps`, `ListboxRootState`, `ListboxRootChangeEventReason`, `ListboxRootChangeEventDetails`, `ListboxLabelState`, `ListboxLabelProps`, `ListboxListState`, `ListboxListProps`, `ListboxItemState`, `ListboxItemProps`, `ListboxItemIndicatorState`, `ListboxItemIndicatorProps`, `ListboxItemTextState`, `ListboxItemTextProps`, `ListboxItemDragHandleState`, `ListboxItemDragHandleProps`, `ListboxDragAndDropProviderState`, `ListboxDragAndDropProviderProps`, `ListboxGroupState`, `ListboxGroupProps`, `ListboxGroupLabelState`, `ListboxGroupLabelProps`, `ListboxLoadingTriggerState`, `ListboxLoadingTriggerProps`
+- `ListboxPreview.Root`: `ListboxPreview.Root`, `ListboxPreview.Root.Props`, `ListboxPreview.Root.State`, `ListboxPreview.Root.ChangeEventReason`, `ListboxPreview.Root.ChangeEventDetails`, `ListboxPreview.Root.HighlightEventReason`, `ListboxPreview.Root.HighlightEventDetails`
+- `ListboxPreview.Label`: `ListboxPreview.Label`, `ListboxPreview.Label.State`, `ListboxPreview.Label.Props`
+- `ListboxPreview.List`: `ListboxPreview.List`, `ListboxPreview.List.Props`, `ListboxPreview.List.State`
+- `ListboxPreview.Item`: `ListboxPreview.Item`, `ListboxPreview.Item.State`, `ListboxPreview.Item.Props`
+- `ListboxPreview.ItemIndicator`: `ListboxPreview.ItemIndicator`, `ListboxPreview.ItemIndicator.State`, `ListboxPreview.ItemIndicator.Props`
+- `ListboxPreview.Group`: `ListboxPreview.Group`, `ListboxPreview.Group.State`, `ListboxPreview.Group.Props`
+- `ListboxPreview.GroupLabel`: `ListboxPreview.GroupLabel`, `ListboxPreview.GroupLabel.State`, `ListboxPreview.GroupLabel.Props`
+- `ListboxPreview.createItems`
+- `Default`: `ListboxPreviewRootProps`, `ListboxPreviewRootState`, `ListboxPreviewRootChangeEventReason`, `ListboxPreviewRootChangeEventDetails`, `ListboxPreviewRootHighlightEventReason`, `ListboxPreviewRootHighlightEventDetails`, `ListboxPreviewLabelProps`, `ListboxPreviewLabelState`, `ListboxPreviewListProps`, `ListboxPreviewListState`, `ListboxPreviewItemProps`, `ListboxPreviewItemState`, `ListboxPreviewItemIndicatorProps`, `ListboxPreviewItemIndicatorState`, `ListboxPreviewGroupProps`, `ListboxPreviewGroupState`, `ListboxPreviewGroupLabelProps`, `ListboxPreviewGroupLabelState`, `CreateListboxGroupsOptions`, `CreateListboxItemsOptions`, `ListboxItemCollection`, `ListboxItemsBuilder`, `ListboxItemsMetadataBuilder`, `ListboxPrimitiveValue`, `ListboxPreviewListDataAttributes`, `ListboxPreviewItemDataAttributes`, `ListboxPreviewItemIndicatorDataAttributes`
 
 ## Canonical Types
 
 Maps `Canonical`: `Alias` — Use Canonical when its namespace is already imported; otherwise use Alias.
 
-- `Listbox.Root.Props`: `ListboxRootProps`
-- `Listbox.Root.State`: `ListboxRootState`
-- `Listbox.Root.Actions`: `ListboxRootActions`
-- `Listbox.Root.ChangeEventReason`: `ListboxRootChangeEventReason`
-- `Listbox.Root.ChangeEventDetails`: `ListboxRootChangeEventDetails`
-- `Listbox.Label.State`: `ListboxLabelState`
-- `Listbox.Label.Props`: `ListboxLabelProps`
-- `Listbox.List.Props`: `ListboxListProps`
-- `Listbox.List.State`: `ListboxListState`
-- `Listbox.Item.State`: `ListboxItemState`
-- `Listbox.Item.Props`: `ListboxItemProps`
-- `Listbox.ItemIndicator.State`: `ListboxItemIndicatorState`
-- `Listbox.ItemIndicator.Props`: `ListboxItemIndicatorProps`
-- `Listbox.ItemText.State`: `ListboxItemTextState`
-- `Listbox.ItemText.Props`: `ListboxItemTextProps`
-- `Listbox.ItemDragHandle.State`: `ListboxItemDragHandleState`
-- `Listbox.ItemDragHandle.Props`: `ListboxItemDragHandleProps`
-- `Listbox.DragAndDropProvider.Props`: `ListboxDragAndDropProviderProps`
-- `Listbox.DragAndDropProvider.State`: `ListboxDragAndDropProviderState`
-- `Listbox.Group.State`: `ListboxGroupState`
-- `Listbox.Group.Props`: `ListboxGroupProps`
-- `Listbox.GroupLabel.State`: `ListboxGroupLabelState`
-- `Listbox.GroupLabel.Props`: `ListboxGroupLabelProps`
-- `Listbox.LoadingTrigger.State`: `ListboxLoadingTriggerState`
-- `Listbox.LoadingTrigger.Props`: `ListboxLoadingTriggerProps`
+- `ListboxPreview.Root.Props`: `ListboxPreviewRootProps`
+- `ListboxPreview.Root.State`: `ListboxPreviewRootState`
+- `ListboxPreview.Root.ChangeEventReason`: `ListboxPreviewRootChangeEventReason`
+- `ListboxPreview.Root.ChangeEventDetails`: `ListboxPreviewRootChangeEventDetails`
+- `ListboxPreview.Root.HighlightEventReason`: `ListboxPreviewRootHighlightEventReason`
+- `ListboxPreview.Root.HighlightEventDetails`: `ListboxPreviewRootHighlightEventDetails`
+- `ListboxPreview.Label.State`: `ListboxPreviewLabelState`
+- `ListboxPreview.Label.Props`: `ListboxPreviewLabelProps`
+- `ListboxPreview.List.Props`: `ListboxPreviewListProps`
+- `ListboxPreview.List.State`: `ListboxPreviewListState`
+- `ListboxPreview.Item.State`: `ListboxPreviewItemState`
+- `ListboxPreview.Item.Props`: `ListboxPreviewItemProps`
+- `ListboxPreview.ItemIndicator.State`: `ListboxPreviewItemIndicatorState`
+- `ListboxPreview.ItemIndicator.Props`: `ListboxPreviewItemIndicatorProps`
+- `ListboxPreview.Group.State`: `ListboxPreviewGroupState`
+- `ListboxPreview.Group.Props`: `ListboxPreviewGroupProps`
+- `ListboxPreview.GroupLabel.State`: `ListboxPreviewGroupLabelState`
+- `ListboxPreview.GroupLabel.Props`: `ListboxPreviewGroupLabelProps`
+
+## External Type Links
+
+Maps `Type`: `URL` — the docs of a built-in type the page references.
+
+- `Element`: <https://developer.mozilla.org/docs/Web/API/Element>
+- `Event`: <https://developer.mozilla.org/docs/Web/API/Event>
+- `KeyboardEvent`: <https://developer.mozilla.org/docs/Web/API/KeyboardEvent>
+- `MouseEvent`: <https://developer.mozilla.org/docs/Web/API/MouseEvent>
+- `PointerEvent`: <https://developer.mozilla.org/docs/Web/API/PointerEvent>

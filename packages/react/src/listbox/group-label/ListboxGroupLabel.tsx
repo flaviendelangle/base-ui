@@ -1,9 +1,8 @@
 'use client';
 import * as React from 'react';
-import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
-import { useBaseUiId } from '../../internals/useBaseUiId';
+import { useRegisteredLabelId } from '../../utils/useRegisteredLabelId';
 import { useListboxGroupContext } from '../group/ListboxGroupContext';
 
 /**
@@ -20,15 +19,11 @@ export const ListboxGroupLabel = React.forwardRef(function ListboxGroupLabel(
 
   const { setLabelId } = useListboxGroupContext();
 
-  const id = useBaseUiId(idProp);
-
-  useIsoLayoutEffect(() => {
-    setLabelId(id);
-  }, [id, setLabelId]);
+  const id = useRegisteredLabelId(componentProps, setLabelId);
 
   const element = useRenderElement('div', componentProps, {
     ref: forwardedRef,
-    props: [{ id }, elementProps],
+    props: [{ id, 'aria-hidden': true }, elementProps],
   });
 
   return element;

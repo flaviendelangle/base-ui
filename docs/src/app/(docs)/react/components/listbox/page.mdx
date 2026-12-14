@@ -6,93 +6,208 @@
   content="A high-quality, unstyled React listbox component for selecting options from an always-visible list."
 />
 
+> **Note:** Listbox is currently in preview. Its API may change before it becomes stable.
+
 import { DemoListboxHero } from './demos/hero';
 
 <DemoListboxHero />
 
 ## Usage guidelines
 
-- **Always visible**: Unlike [Select](https://base-ui.com/react/components/select), the Listbox is always open and does not use a popup or trigger. Use it when all options should be visible at once.
-- **Multi-select support**: Set `selectionMode="multiple"` or `"explicit-multiple"` to allow selecting more than one item.
-- **Form controls must have an accessible name**: Prefer `<Listbox.Label>`, or provide an `aria-label` on `<Listbox.List>` when no visible label is rendered. See the [forms guide](https://base-ui.com/react/handbook/forms).
+- **Prefer Select for forms**: Listbox doesn't submit its value with a form or integrate with Field. Use [Select](/react/components/select) for selection in forms.
+- **Provide an accessible name**: Prefer `<Listbox.Label>`, or provide an `aria-label` on `<Listbox.List>` when no visible label is rendered. See [Labeling a listbox](#labeling-a-listbox).
+- **Avoid interactive content in items**: Assistive technology reads an item's content as plain text, so buttons, links, and inputs inside `<Listbox.Item>` aren't accessible.
+- **Remove filtered items instead of hiding them**: Hidden items aren't supported. Keyboard navigation and selection don't skip an item hidden with CSS or the `hidden` attribute, so filter a list by not rendering the items that don't match.
 
 ## Anatomy
 
 Import the component and assemble its parts:
 
 ```jsx title="Anatomy"
-import { Listbox } from '@base-ui/react/listbox';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
 
 <Listbox.Root>
   <Listbox.Label />
-  <Listbox.DragAndDropProvider>
-    <Listbox.List>
-      <Listbox.Item>
-        <Listbox.ItemIndicator />
-        <Listbox.ItemText />
-        <Listbox.ItemDragHandle />
-      </Listbox.Item>
-      <Listbox.Group>
-        <Listbox.GroupLabel />
-      </Listbox.Group>
-      <Listbox.LoadingTrigger />
-    </Listbox.List>
-  </Listbox.DragAndDropProvider>
+  <Listbox.List>
+    <Listbox.Item>
+      <Listbox.ItemIndicator />
+    </Listbox.Item>
+    <Listbox.Group>
+      <Listbox.GroupLabel />
+      <Listbox.Item />
+    </Listbox.Group>
+  </Listbox.List>
 </Listbox.Root>;
 ```
 
 ## Examples
 
-### Selection modes
+### Labeling a listbox
 
-The `selectionMode` prop controls how items are selected:
+Use `<Listbox.Label>` to provide a visible label for the listbox:
 
-- `"single"` (default): clicking an item selects it and deselects any other.
-- `"multiple"`: every click toggles an item. Hold <kbd>Shift</kbd> and click to select a contiguous range.
-- `"explicit-multiple"`: clicking an item replaces the selection. Hold <kbd>Ctrl</kbd>/<kbd>⌘</kbd> and click to toggle, or <kbd>Shift</kbd> and click to select a range.
+```tsx title="Using Listbox.Label to label a listbox"
+<Listbox.Root>
+  {/* @highlight */}
+  <Listbox.Label>Fonts</Listbox.Label>
+  <Listbox.List>{/* ... */}</Listbox.List>
+</Listbox.Root>
+```
+
+`<Listbox.Label>` renders a `<div>`. Clicking it moves focus to the listbox.
+
+When no visible label is rendered, provide an `aria-label` on `<Listbox.List>`:
+
+```tsx title="Using aria-label to label a listbox"
+<Listbox.Root>
+  {/* @highlight */}
+  <Listbox.List aria-label="Fonts">{/* ... */}</Listbox.List>
+</Listbox.Root>
+```
+
+### Typed wrapper component
+
+The following example shows a typed wrapper around the Listbox component with correct type inference and type safety:
+
+```tsx title="Specifying generic type parameters"
+import * as React from 'react';
+import { ListboxPreview as Listbox } from '@base-ui/react/listbox';
+
+export function MyListbox<Value, Multiple extends boolean | 'opt-in' | undefined = false>(
+  props: Listbox.Root.Props<Value, Multiple>,
+): React.JSX.Element {
+  return <Listbox.Root {...props}>{/* ... */}</Listbox.Root>;
+}
+```
+
+### Multiple selection
+
+Add the `multiple` prop to `<Listbox.Root>` to allow multiple selections. The value is then an array of the selected values.
 
 import { DemoListboxMultiSelection } from './demos/multi-selection';
 
 <DemoListboxMultiSelection />
 
-### Lazy loading
+### Opt-in multiple selection
 
-Use `Listbox.LoadingTrigger` as a sentinel at the end of the list. When it scrolls into view, the `onLoadMore` callback fires.
+Use `multiple="opt-in"` when a click or an arrow key should select a single item, and users hold a modifier key to select more, as in a file manager.
 
-import { DemoListboxLazyLoading } from './demos/lazy-loading';
+- <kbd>Ctrl</kbd>+click (<kbd>Cmd</kbd>+click on macOS) adds or removes an item.
+- <kbd>Shift</kbd>+click selects a range.
 
-<DemoListboxLazyLoading />
+On touch devices, which have no modifier keys, a tap adds or removes an item, the same as `multiple`.
 
-### Drag and drop
+See [Keyboard interactions](#keyboard-interactions) for the keyboard shortcuts.
 
-Wrap reorderable content in `Listbox.DragAndDropProvider` and provide `onItemsReorder` on the provider.
-Use the provider's `canDrag` and `canDrop` predicates to control which items can be dragged or dropped, and use `Listbox.ItemDragHandle` to restrict drag initiation to a handle.
-Items can also be reordered with the keyboard using <kbd>Alt</kbd> + Arrow keys.
+import { DemoListboxOptInSelection } from './demos/opt-in-selection';
 
-Use `canDrop` to constrain reordering within a `Listbox.Group` or apply other custom drop rules.
+<DemoListboxOptInSelection />
 
-In `multiple` or `explicit-multiple` mode, dragging a selected item moves all selected items together, preserving their relative order.
+### Items
 
-import { DemoListboxDragAndDrop } from './demos/drag-and-drop';
-import { DemoListboxDragWithinGroups } from './demos/drag-within-groups';
+Pass `items` to `<Listbox.Root>` when the rendered `<Listbox.Item>` parts don't represent every item in the list, such as in a [virtualized](#virtualized) list. In a filtered list, pass only the items that match the filter.
 
-<DemoListboxDragAndDrop />
+```jsx title="Passing items"
+const fonts = ['Sans-serif', 'Serif', 'Monospace'];
 
-### Drag within groups
+<Listbox.Root items={fonts}>
+  <Listbox.List>
+    {(font) => (
+      <Listbox.Item key={font} value={font}>
+        {font}
+      </Listbox.Item>
+    )}
+  </Listbox.List>
+</Listbox.Root>;
+```
 
-Pass `canDrop` to `Listbox.DragAndDropProvider` to keep reordering inside the current `Listbox.Group`. This example only accepts drops when every dragged item belongs to the same group as the target item.
+The listbox reads each item's value, label, and disabled state from `items` instead of the rendered `<Listbox.Item>` parts. Primitive items, such as strings and numbers, are used as both value and label. Object items require [`Listbox.createItems()`](#custom-data) to define their value, label, and disabled state.
 
-The same `canDrop` callback can also enforce other drop target rules, such as preventing drops around locked items or only allowing certain item types to be reordered next to each other. Because it receives the dragged items, the target item, and the drop edge, you can use it to express custom placement logic in one place.
+### Custom data
 
-<DemoListboxDragWithinGroups />
+Pass your objects to `Listbox.createItems()` and call `withMetadata()` on the result, with `getValue` and `getLabel` to derive each item's value, such as an ID, and typeahead label. Add `isDisabled` to disable items. Pass the derived value to the `value` prop of `<Listbox.Item>`:
 
-### Custom keyboard shortcuts
+```tsx title="Custom data"
+interface User {
+  id: string;
+  name: string;
+  active: boolean;
+}
 
-You can add custom keyboard shortcuts by handling `onKeyDown` on `Listbox.List` and updating the items array directly. This example uses <kbd>]</kbd> and <kbd>[</kbd> to move the focused item to the beginning or the end of the list.
+function UserList({ users }: { users: User[] }) {
+  const [value, setValue] = React.useState<string | null>(null);
+  // @highlight-start
+  const items = React.useMemo(
+    () =>
+      Listbox.createItems(users).withMetadata({
+        getValue: (user) => user.id,
+        getLabel: (user) => user.name,
+        isDisabled: (user) => !user.active,
+      }),
+    [users],
+  );
+  // @highlight-end
+  const selectedUser = value === null ? undefined : items.get(value);
 
-import { DemoListboxCustomShortcuts } from './demos/custom-shortcuts';
+  return (
+    <div>
+      <Listbox.Root items={items} value={value} onValueChange={setValue}>
+        <Listbox.List>
+          {items.map((user) => (
+            <Listbox.Item key={user.id} value={user.id}>
+              {user.name}
+            </Listbox.Item>
+          ))}
+        </Listbox.List>
+      </Listbox.Root>
+      <p>Selected: {selectedUser?.name}</p>
+    </div>
+  );
+}
+```
 
-<DemoListboxCustomShortcuts />
+Selection uses the derived values, and `items.get()` returns the object for a value.
+
+### Grouped
+
+Organize related items with `<Listbox.Group>` and `<Listbox.GroupLabel>` to add section headings to the list.
+
+import { DemoListboxGrouped } from './demos/grouped';
+
+<DemoListboxGrouped />
+
+### Virtualized
+
+Render large lists with a virtualization library such as `@tanstack/react-virtual`. Pass every item to `items` so that keyboard navigation, typeahead, and selection reach the items that aren't rendered, and scroll the highlighted item into view in `onItemHighlighted`. Keep the focused item rendered while it's scrolled out of view, so that it keeps focus and assistive technology can still read it.
+
+To pass grouped data to `items`, pass the groups to [`Listbox.createItems()`](#custom-data) and call `withGroups()` before `withMetadata()`. Its `getChildren` returns the items of a group.
+
+import { DemoListboxVirtualized } from './demos/virtualized';
+
+<DemoListboxVirtualized />
+
+## Keyboard interactions
+
+<KeyboardTable>
+
+| Key                                                                                                                                                             | Description                                                                                                   |
+| :-------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------ |
+| <kbd>↓</kbd> / <kbd>↑</kbd>                                                                                                                                     | Moves focus to the next or previous item. With `orientation="horizontal"`, use <kbd>→</kbd> and <kbd>←</kbd>. |
+| <kbd>Home</kbd> / <kbd>End</kbd>                                                                                                                                | Moves focus to the first or last item.                                                                        |
+| Characters                                                                                                                                                      | Moves focus to the next item that starts with the typed characters.                                           |
+| <kbd>Space</kbd> / <kbd>Enter</kbd>                                                                                                                             | Selects the focused item. With `multiple`, toggles it.                                                        |
+| <kbd>Tab</kbd>                                                                                                                                                  | Moves focus into the listbox, to the selected item or the first item.                                         |
+| <kbd>Shift</kbd> + <kbd>↓</kbd> / <kbd>Shift</kbd> + <kbd>↑</kbd>                                                                                               | With `multiple`, selects a range.                                                                             |
+| <kbd>Shift</kbd> + <kbd>Space</kbd>                                                                                                                             | With `multiple`, selects a range up to the focused item.                                                      |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>Home</kbd> <small>(macOS)</small>                            | With `multiple`, selects up to the first item.                                                                |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd><br /><kbd>Cmd</kbd> + <kbd>Shift</kbd> + <kbd>End</kbd> <small>(macOS)</small>                              | With `multiple`, selects up to the last item.                                                                 |
+| <kbd>Ctrl</kbd> + <kbd>A</kbd><br /><kbd>Cmd</kbd> + <kbd>A</kbd> <small>(macOS)</small>                                                                        | With `multiple`, selects every item.                                                                          |
+| <kbd>Ctrl</kbd> + <kbd>↓</kbd> / <kbd>Ctrl</kbd> + <kbd>↑</kbd><br /><kbd>Option</kbd> + <kbd>↓</kbd> / <kbd>Option</kbd> + <kbd>↑</kbd> <small>(macOS)</small> | With `multiple="opt-in"`, moves focus without changing the selection.                                         |
+| <kbd>Ctrl</kbd> + <kbd>Space</kbd><br /><kbd>Option</kbd> + <kbd>Space</kbd> <small>(macOS)</small>                                                             | With `multiple="opt-in"`, toggles the focused item.                                                           |
+
+</KeyboardTable>
+
+With `multiple="opt-in"`, moving focus also moves the selection. Disabled items are skipped by selection.
 
 ## API reference
 
@@ -110,25 +225,13 @@ import { TypesListbox } from './types';
 
 <TypesListbox.List />
 
-### DragAndDropProvider
-
-<TypesListbox.DragAndDropProvider />
-
 ### Item
 
 <TypesListbox.Item />
 
-### ItemText
-
-<TypesListbox.ItemText />
-
 ### ItemIndicator
 
 <TypesListbox.ItemIndicator />
-
-### ItemDragHandle
-
-<TypesListbox.ItemDragHandle />
 
 ### Group
 
@@ -138,9 +241,11 @@ import { TypesListbox } from './types';
 
 <TypesListbox.GroupLabel />
 
-### LoadingTrigger
+## createItems
 
-<TypesListbox.LoadingTrigger />
+Creates a collection for the `items` prop of `<Listbox.Root>` from data of any shape.
+
+<TypesListbox.createItems hideDescription />
 
 export const metadata = {
   keywords: [
@@ -148,10 +253,7 @@ export const metadata = {
     'Listbox',
     'Option List',
     'Multi Select',
-    'Drag and Drop List',
-    'Reorderable List',
     'Accessible Listbox',
-    'Lazy Loading List',
     'Headless React Components',
     'Base UI',
   ],

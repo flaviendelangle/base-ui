@@ -1,19 +1,29 @@
 'use client';
 import * as React from 'react';
+import { error } from '@base-ui/utils/error';
+import { platform } from '@base-ui/utils/platform';
 import { useStableCallback } from '@base-ui/utils/useStableCallback';
-import { useTimeout } from '@base-ui/utils/useTimeout';
-import { EMPTY_ARRAY } from '@base-ui/utils/empty';
-import type { BaseUIComponentProps, HTMLProps } from '../../internals/types';
+import { useIsoLayoutEffect } from '@base-ui/utils/useIsoLayoutEffect';
+import { ownerDocument } from '@base-ui/utils/owner';
+import { activeElement, contains, getTarget } from '@base-ui/utils/shadowDom';
+import type { BaseUIComponentProps, BaseUIEvent, HTMLProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
 import { useDirection } from '../../internals/direction-context';
-import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails';
-import { REASONS } from '../../internals/reasons';
 import { TYPEAHEAD_RESET_MS } from '../../internals/constants';
-import { compareItemEquality } from '../../internals/itemEquality';
-import { useCompositeRoot, CompositeList } from '../../internals/composite';
+import { CompositeList } from '../../internals/composite/list/CompositeList';
+import { isStationaryWebKitPointer, stopEvent } from '../../utils/popups/event';
+import { useTypeahead } from '../../utils/popups/interactions/useTypeahead';
 import { useListboxRootContext } from '../root/ListboxRootContext';
-import { selectionReducer, isMultipleSelectionMode } from '../utils/selectionReducer';
-import type { SelectionAction } from '../utils/selectionReducer';
+import { getHighlightedIndex } from '../store';
+import { isEventFromCurrentTarget } from '../../utils/popups/element';
+import {
+  isMacToggleKey,
+  resolveItemKeyPress,
+  resolveListKeyCommand,
+} from '../utils/listKeyCommand';
+import type { RenderedItem } from '../utils/renderedItems';
+
+const KEYS_THAT_KEEP_HOVER = new Set(['Shift', 'Control', 'Meta', 'Alt', 'AltGraph', 'Tab']);
 
 /**
  * A container for the listbox items.
@@ -25,199 +35,66 @@ export const ListboxList = React.forwardRef(function ListboxList(
   componentProps: ListboxList.Props,
   forwardedRef: React.ForwardedRef<HTMLDivElement>,
 ) {
-  const { className, render, style, ...elementProps } = componentProps;
+  const { className, render, style, children, ...elementProps } = componentProps;
 
   const store = useListboxRootContext();
 
   const id = store.useState('id');
   const labelId = store.useState('labelId');
-  const activeIndex = store.useState('activeIndex');
   const orientation = store.useState('orientation');
-  const loopFocus = store.useState('loopFocus');
   const disabled = store.useState('disabled');
-  const selectionMode = store.useState('selectionMode');
+  const multiple = store.useState('multiple');
+  const items = store.useState('items');
+  // With `items`, the list knows every item, including those that aren't rendered.
+  const itemCount = items?.size;
+  const activeItemRendered = store.useState('activeItemRendered');
   const direction = useDirection();
-  const { disabledItemsRef, labelsRef, lastSelectedIndexRef, setValue, typingRef, valuesRef } =
-    store.context;
+  const { elementsRef } = store.context;
+  // Whether a typeahead search is in progress, in which Space continues it.
+  const typingRef = React.useRef(false);
+  // The item the search in progress matched last.
+  const matchedIndexRef = React.useRef<number | null>(null);
 
-  const onHighlightedIndexChange = useStableCallback((index: number) => {
-    store.set('activeIndex', index);
-  });
+  // Whether a pointer is pressed in the list, which tells a press on the list from focus that
+  // arrives another way.
+  const pointerPressedRef = React.useRef(false);
 
-  const composite = useCompositeRoot({
-    orientation,
-    loopFocus,
-    highlightedIndex: activeIndex ?? 0,
-    onHighlightedIndexChange,
-    direction,
-    enableHomeAndEndKeys: true,
-    stopEventPropagation: false,
-    // Listbox items remain keyboard-focusable even when disabled; selection
-    // logic still guards against activating them.
-    disabledIndices: EMPTY_ARRAY as number[],
-  });
-
-  // Typeahead: accumulates characters into a search string, then matches against
-  // item labels. The search wraps around starting from activeIndex + 1 so typing
-  // the same character repeatedly cycles through matches. The buffer resets after
-  // TYPEAHEAD_RESET_MS of inactivity.
-  const typeaheadStringRef = React.useRef('');
-  const typeaheadTimeout = useTimeout();
-
-  const handleTypeahead = useStableCallback((event: React.KeyboardEvent) => {
-    if (disabled) {
-      return;
-    }
-
-    // Ignore modifier keys, control keys, special keys, and Space (which is a selection key)
-    if (
-      event.key === ' ' ||
-      event.key.length !== 1 ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey
-    ) {
-      return;
-    }
-
-    typingRef.current = true;
-
-    typeaheadStringRef.current += event.key.toLowerCase();
-
-    typeaheadTimeout.start(TYPEAHEAD_RESET_MS, () => {
-      typeaheadStringRef.current = '';
-      typingRef.current = false;
-    });
-
-    const labels = labelsRef.current;
-    const searchString = typeaheadStringRef.current;
-
-    const startIndex = activeIndex != null ? activeIndex + 1 : 0;
-    const length = labels.length;
-
-    for (let i = 0; i < length; i += 1) {
-      const index = (startIndex + i) % length;
-      const label = labels[index];
-      if (label && label.toLowerCase().startsWith(searchString)) {
-        store.set('activeIndex', index);
-        const element = composite.elementsRef.current[index];
-        element?.focus();
-        break;
-      }
-    }
-  });
-
-  /**
-   * Dispatches a selection action through the reducer and commits the result.
-   * Centralizes the pattern of: compute next value → setValue → update anchor.
-   */
-  const dispatchSelection = useStableCallback(
-    (action: SelectionAction, event: KeyboardEvent, anchorIndex?: number) => {
-      const currentValue = store.state.value;
-      const isItemEqualToValue = store.state.isItemEqualToValue;
-      const nextValue = selectionReducer(
-        action,
-        currentValue,
-        valuesRef.current,
-        disabledItemsRef.current,
-        isItemEqualToValue,
-      );
-      setValue(nextValue, createChangeEventDetails(REASONS.listNavigation, event));
-      if (anchorIndex !== undefined) {
-        lastSelectedIndexRef.current = anchorIndex;
-      }
+  // Typeahead, like Select and Menu: keys typed in quick succession build one search, which resets
+  // after a pause, and typing the same letter again cycles through the items that start with it.
+  const typeahead = useTypeahead({
+    getLabel: (index) => store.getLabelAt(index),
+    getCount: () => store.getCount(),
+    elementsRef,
+    getActiveIndex: () => store.state.activeIndex,
+    resetMs: TYPEAHEAD_RESET_MS,
+    onTyping(isTyping) {
+      typingRef.current = isTyping;
     },
-  );
-
-  /**
-   * Maps keyboard events to selection actions based on the current selection mode.
-   * Only handles multi-item keyboard shortcuts (Shift+Arrow, Ctrl+Shift+Home/End, Ctrl+A).
-   * Single-item selection (Enter/Space) is handled in ListboxItem.
-   */
-  const handleSelectionKeyDown = useStableCallback((event: React.KeyboardEvent) => {
-    if (!isMultipleSelectionMode(selectionMode)) {
-      return;
-    }
-
-    const isVertical = orientation === 'vertical';
-    const currentIndex = store.state.activeIndex;
-    const elements = composite.elementsRef.current;
-    const values = valuesRef.current;
-    const isItemEqualToValue = store.state.isItemEqualToValue;
-
-    function focusItem(targetIndex: number) {
-      store.set('activeIndex', targetIndex);
-      elements[targetIndex]?.focus();
-    }
-
-    // Shift+Arrow: Move focus and toggle selection of the adjacent item
-    if (event.shiftKey && !event.ctrlKey && !event.metaKey) {
-      const isRtl = direction === 'rtl';
-      const isPrev =
-        (isVertical && event.key === 'ArrowUp') ||
-        (!isVertical && (isRtl ? event.key === 'ArrowRight' : event.key === 'ArrowLeft'));
-      const isNext =
-        (isVertical && event.key === 'ArrowDown') ||
-        (!isVertical && (isRtl ? event.key === 'ArrowLeft' : event.key === 'ArrowRight'));
-
-      if ((isPrev || isNext) && currentIndex != null) {
-        const targetIndex = isPrev ? currentIndex - 1 : currentIndex + 1;
-
-        if (targetIndex >= 0 && targetIndex < elements.length && elements[targetIndex]) {
-          event.preventDefault();
-          focusItem(targetIndex);
-          if (values[targetIndex] !== undefined && !disabledItemsRef.current[targetIndex]) {
-            dispatchSelection(
-              { type: 'toggle', index: targetIndex },
-              event.nativeEvent,
-              targetIndex,
-            );
-          }
-        }
-      }
-    }
-
-    // Ctrl+Shift+Home: Select from focus to first
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'Home') {
-      event.preventDefault();
-      if (currentIndex != null) {
-        dispatchSelection({ type: 'selectRange', from: 0, to: currentIndex }, event.nativeEvent, 0);
-        focusItem(0);
-      }
-    }
-
-    // Ctrl+Shift+End: Select from focus to last
-    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key === 'End') {
-      event.preventDefault();
-      if (currentIndex != null) {
-        const lastIndex = elements.length - 1;
-        dispatchSelection(
-          { type: 'selectRange', from: currentIndex, to: lastIndex },
-          event.nativeEvent,
-          lastIndex,
-        );
-        focusItem(lastIndex);
-      }
-    }
-
-    // Ctrl+A / Cmd+A: Toggle select all
-    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
-      event.preventDefault();
-      const allValues = values.filter((v, i) => v !== undefined && !disabledItemsRef.current[i]);
-      const currentValue = store.state.value;
-      const allSelected =
-        Array.isArray(currentValue) &&
-        allValues.length > 0 &&
-        allValues.every((v) =>
-          currentValue.some((cv) => compareItemEquality(cv, v, isItemEqualToValue)),
-        );
-      dispatchSelection(allSelected ? { type: 'clear' } : { type: 'selectAll' }, event.nativeEvent);
-    }
+    onMatch(index, event) {
+      // The key did something, so it doesn't also trigger a shortcut outside the list.
+      stopEvent(event);
+      matchedIndexRef.current = index;
+      store.navigateToItem(index, event.nativeEvent);
+    },
   });
 
-  const setListElement = useStableCallback((element: HTMLElement | null) => {
-    store.set('listElement', element);
-  });
+  // A disabled list has no highlighted item, including one that had focus when it was disabled.
+  useIsoLayoutEffect(() => {
+    if (disabled) {
+      store.unhighlightItem();
+    }
+  }, [disabled, store]);
+
+  const setListElement = store.useStateSetter('listElement');
+
+  // In a virtualized list, the item that holds the tab stop may not be rendered, so the list takes
+  // its place in the tab order until it renders.
+  let tabIndex: number | undefined = -1;
+  if (disabled) {
+    tabIndex = undefined;
+  } else if (itemCount != null && itemCount > 0 && !activeItemRendered) {
+    tabIndex = 0;
+  }
 
   const state: ListboxListState = {
     disabled,
@@ -228,47 +105,220 @@ export const ListboxList = React.forwardRef(function ListboxList(
     id: id ? `${id}-list` : undefined,
     role: 'listbox',
     'aria-labelledby': labelId,
-    'aria-multiselectable': isMultipleSelectionMode(selectionMode) || undefined,
+    'aria-multiselectable': multiple ? true : undefined,
+    'aria-disabled': disabled || undefined,
     'aria-orientation': orientation,
-    tabIndex: disabled ? undefined : 0,
+    tabIndex,
+    onFocus(event) {
+      if (event.target === event.currentTarget) {
+        store.focusList(event.nativeEvent, pointerPressedRef.current);
+      }
+      // Focus that moves to another item ends the search, even when it comes back to the match.
+      if (
+        typingRef.current &&
+        isEventFromCurrentTarget(event) &&
+        store.state.activeIndex !== matchedIndexRef.current
+      ) {
+        typeahead.endSession();
+      }
+    },
+    onBlur(event) {
+      if (!isEventFromCurrentTarget(event) || contains(event.currentTarget, event.relatedTarget)) {
+        return;
+      }
+      pointerPressedRef.current = false;
+      typeahead.endSession();
+      store.leaveList(
+        {
+          // Focus left while the list held it for an item that isn't rendered.
+          unhighlight: event.target === event.currentTarget,
+          // When the window loses focus, the document keeps its focused element, which gets focus
+          // back with the window, so the tab stop stays where it is.
+          resetTabStop: !contains(
+            event.currentTarget,
+            activeElement(ownerDocument(event.currentTarget)),
+          ),
+        },
+        event.nativeEvent,
+      );
+    },
+    onMouseMove(event) {
+      if (
+        !store.state.highlightItemOnHover ||
+        disabled ||
+        // The list scrolled under a resting pointer, such as during keyboard navigation.
+        isStationaryWebKitPointer(event) ||
+        !isEventFromCurrentTarget(event)
+      ) {
+        return;
+      }
+      // The pointer is over content of the list that isn't an item, such as a group label or a
+      // gap between items, so no item is highlighted. An item under the pointer has already
+      // taken the highlight, since its own handler runs first.
+      const highlightedIndex = getHighlightedIndex(store.state);
+      if (
+        highlightedIndex !== null &&
+        !contains(
+          elementsRef.current[highlightedIndex],
+          getTarget(event.nativeEvent) as Element | null,
+        )
+      ) {
+        store.hoverNoItem(event.nativeEvent);
+      }
+    },
+    onMouseLeave(event) {
+      if (!store.state.highlightItemOnHover || disabled || !isEventFromCurrentTarget(event)) {
+        return;
+      }
+      // The highlight follows the pointer, so it doesn't stay behind on the focused item.
+      store.hoverNoItem(event.nativeEvent);
+    },
+    onClick(event) {
+      // A click in the list ends the search, so the next key starts a new one and Space presses
+      // the focused item.
+      if (isEventFromCurrentTarget(event)) {
+        typeahead.endSession();
+      }
+    },
+    onPointerDown(event) {
+      if (isEventFromCurrentTarget(event)) {
+        pointerPressedRef.current = true;
+      }
+    },
+    onPointerUp(event) {
+      if (isEventFromCurrentTarget(event)) {
+        pointerPressedRef.current = false;
+      }
+    },
+    onPointerCancel(event) {
+      if (isEventFromCurrentTarget(event)) {
+        pointerPressedRef.current = false;
+      }
+    },
+    onKeyDownCapture(event: React.KeyboardEvent) {
+      if (!typingRef.current || disabled || !isEventFromCurrentTarget(event)) {
+        return;
+      }
+      // A search continues only while focus stays on the item it matched. Once an arrow key or
+      // the pointer moves focus to another item, keys act on that item and start a new search.
+      if (store.state.activeIndex !== matchedIndexRef.current) {
+        typeahead.endSession();
+        return;
+      }
+      // While a search is in progress, Space continues it instead of selecting the focused item,
+      // so it's handled before the item's own handler. Ctrl+Space, Shift+Space with multiple
+      // selection, and Option+Space on macOS select items, so they never type.
+      const modifiedSpace =
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.shiftKey && multiple !== false) ||
+        isMacToggleKey(event, { multiple, mac: platform.os.mac });
+      if (event.key === ' ' && !modifiedSpace) {
+        typeahead.onKeyDown(event);
+      }
+    },
     onKeyDown(event: React.KeyboardEvent) {
-      if (disabled) {
+      if (disabled || !isEventFromCurrentTarget(event)) {
         return;
       }
 
-      // Let composite handle unmodified arrow keys, Home, End
-      composite.props.onKeyDown?.(event);
+      pointerPressedRef.current = false;
 
-      // Escape: deselect all items (multi-select modes only)
-      if (event.key === 'Escape' && isMultipleSelectionMode(selectionMode)) {
-        const currentValue = store.state.value;
-        if (Array.isArray(currentValue) && currentValue.length > 0) {
-          dispatchSelection({ type: 'clear' }, event.nativeEvent);
+      // A handler passed to an item or the list can call `preventBaseUIHandler()` to use a key
+      // for something else. An item's own button does the same for Enter and Space.
+      const prevented = (event as BaseUIEvent<React.KeyboardEvent>).baseUIHandlerPrevented === true;
+
+      // The list holds focus for an item that isn't rendered, so it takes the item's key presses.
+      if (event.target === event.currentTarget && store.isHoldingFocus()) {
+        const modifiers = resolveItemKeyPress(event, { multiple, mac: platform.os.mac });
+        if (modifiers) {
+          event.preventDefault();
+          // Holding the key presses the item once, not on every repeat.
+          if (!prevented && !event.repeat) {
+            typeahead.endSession();
+            store.pressHeldItem(modifiers, event.nativeEvent);
+          }
+          return;
         }
       }
 
-      // Selection keyboard shortcuts (runs for multiple/explicit-multiple modes)
-      handleSelectionKeyDown(event);
+      // Typeahead runs after those handlers. A key that matches no item carries on to handlers
+      // outside the list. A key that pressed an item, or that an item's handler used for something
+      // else, ends the search.
+      if (prevented) {
+        typeahead.endSession();
+      } else if (event.key !== ' ') {
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          typingRef.current = true;
+        }
+        typeahead.onKeyDown(event);
+      }
 
-      // Handle typeahead
-      handleTypeahead(event);
+      const command = resolveListKeyCommand(event, {
+        orientation,
+        rtl: direction === 'rtl',
+        currentIndex: store.state.activeIndex,
+        count: store.getCount(),
+        multiple,
+        mac: platform.os.mac,
+      });
+      if (command && !prevented) {
+        event.preventDefault();
+        store.runKeyCommand(command, event.nativeEvent);
+      }
+
+      // The keyboard takes over from the pointer, so the highlight returns to the focused item
+      // until the pointer moves again. A modifier held for a click leaves the highlight under the
+      // pointer, and so does Tab, which moves focus out of the list.
+      if (!KEYS_THAT_KEEP_HOVER.has(event.key)) {
+        store.clearHover(event.nativeEvent);
+      }
     },
   };
 
+  // Keeps the tab stop on an item that exists. Runs when the selection, the rendered items or
+  // `items` change.
+  const value = store.useState('value');
+  const syncActiveItem = useStableCallback(
+    (map?: Map<Element, RenderedItem & { index: number }>) => {
+      store.syncRenderedItems(map);
+    },
+  );
+  useIsoLayoutEffect(() => {
+    syncActiveItem();
+  }, [value, items, syncActiveItem]);
+
+  const hasFunctionChild = typeof children === 'function';
+  if (process.env.NODE_ENV !== 'production') {
+    // The build-time environment never changes during a component's lifetime.
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    React.useEffect(() => {
+      if (hasFunctionChild && items == null) {
+        error(
+          'A function child of <Listbox.List> renders the `items` of <Listbox.Root>, which has ' +
+            'none, so nothing is rendered. Pass `items` to <Listbox.Root>.',
+        );
+      }
+    }, [hasFunctionChild, items]);
+  }
+
+  // A function child renders each of the root's `items`.
+  const resolvedChildren = React.useMemo(
+    () =>
+      typeof children === 'function'
+        ? (items?.groups ?? items?.list ?? []).map(children)
+        : children,
+    [children, items],
+  );
+
   const element = useRenderElement('div', componentProps, {
-    ref: [forwardedRef, setListElement, composite.props.ref],
+    ref: [forwardedRef, setListElement],
     state,
-    props: [defaultProps, elementProps],
+    props: [defaultProps, { children: resolvedChildren }, elementProps],
   });
 
-  // Use composite's elementsRef for the CompositeList so that keyboard navigation
-  // and item registration share the same ref.
   return (
-    <CompositeList
-      elementsRef={composite.elementsRef}
-      labelsRef={labelsRef}
-      onMapChange={composite.onMapChange}
-    >
+    <CompositeList elementsRef={elementsRef} onMapChange={syncActiveItem}>
       {element}
     </CompositeList>
   );
@@ -285,7 +335,16 @@ export interface ListboxListState {
   orientation: 'vertical' | 'horizontal';
 }
 
-export interface ListboxListProps extends BaseUIComponentProps<'div', ListboxListState> {}
+export interface ListboxListProps extends Omit<
+  BaseUIComponentProps<'div', ListboxListState>,
+  'children'
+> {
+  /**
+   * The items of the list. A function renders each of the root's `items`: it receives an item, or
+   * a group when the items are grouped, and its index.
+   */
+  children?: React.ReactNode | ((item: any, index: number) => React.ReactNode);
+}
 
 export namespace ListboxList {
   export type Props = ListboxListProps;

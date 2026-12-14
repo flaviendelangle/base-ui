@@ -1,18 +1,11 @@
 'use client';
 import * as React from 'react';
-import type { Store } from '@base-ui/utils/store';
-import { useStableCallback } from '@base-ui/utils/useStableCallback';
 import type { BaseUIComponentProps } from '../../internals/types';
 import { useRenderElement } from '../../internals/useRenderElement';
-import { useFieldRootContext } from '../../internals/field-root-context';
-import { fieldValidityMapping } from '../../internals/field-constants';
-import { useLabel } from '../../internals/labelable-provider';
-import type { FieldRoot } from '../../field';
+import { focusElementWithVisible, useLabel } from '../../internals/labelable-provider/useLabel';
+import { getDefaultLabelId } from '../../utils/resolveAriaLabelledBy';
+import { useStoreIdSetter } from '../../utils/useStoreIdSetter';
 import { useListboxRootContext } from '../root/ListboxRootContext';
-
-function getDefaultLabelId(rootId: string | undefined) {
-  return rootId ? `${rootId}-label` : undefined;
-}
 
 /**
  * An accessible label that is automatically associated with the listbox.
@@ -30,36 +23,36 @@ export const ListboxLabel = React.forwardRef(function ListboxLabel(
   };
   delete elementPropsWithoutId.id;
 
-  const fieldRootContext = useFieldRootContext();
-
   const store = useListboxRootContext();
-  const controlElement = store.useState('listElement');
   const rootId = store.useState('id');
 
   const defaultLabelId = getDefaultLabelId(rootId);
 
-  const setLabelId = useStableCallback((nextLabelId: React.SetStateAction<string | undefined>) => {
-    const currentLabelId = store.state.labelId;
-    const resolvedLabelId =
-      typeof nextLabelId === 'function' ? nextLabelId(currentLabelId) : nextLabelId;
-    (store as Store<{ labelId: string | undefined }>).set('labelId', resolvedLabelId);
-  });
+  const setLabelId = useStoreIdSetter(store, 'labelId');
+
+  // Focus the list element directly, so a custom or changed `id` on the list can't break it.
+  function focusList() {
+    const listElement = store.state.listElement;
+    if (listElement) {
+      focusElementWithVisible(listElement);
+    }
+  }
 
   const labelProps = useLabel({
     id: defaultLabelId,
-    fallbackControlId: controlElement?.id ?? rootId,
+    render,
     setLabelId,
+    focusControl: focusList,
+    labelsFieldControl: false,
   });
 
   return useRenderElement('div', componentProps, {
     ref: forwardedRef,
-    state: fieldRootContext.state,
     props: [labelProps, elementProps],
-    stateAttributesMapping: fieldValidityMapping,
   });
 });
 
-export type ListboxLabelState = FieldRoot.State;
+export interface ListboxLabelState {}
 export type ListboxLabelProps = Omit<BaseUIComponentProps<'div', ListboxLabelState>, 'id'>;
 
 export namespace ListboxLabel {
