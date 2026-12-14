@@ -2,10 +2,6 @@ import { NOOP } from '@base-ui/utils/empty';
 import type { DraggableKind } from '../../draggable/DraggableProvider';
 import type { DraggableHandleReference } from '../../draggable/handle/DraggableHandle';
 import type {
-  DraggablePreviewRenderParameters,
-  DraggablePreviewParameters,
-} from '../../draggable/preview/DraggablePreview';
-import type {
   DraggableRootBeforeMoveStartEventDetails,
   DraggableRootMoveEndEventDetails,
   DraggableRootMoveEventDetails,
@@ -18,11 +14,12 @@ import type { DragCleanupFn, DraggablePayload } from './types';
 import { overrideInlineStyles, SELECTION_LOCK_STYLES } from './synthetic/dragRootLock';
 import type { InlineStyleOverride } from './synthetic/dragRootLock';
 import { getSharedSlot } from './sharedState';
-import { getOrCreate, onceCleanup } from './utils';
+import { getOrCreate, onceCleanup, runAllCleanups } from './utils';
 import { addDraggableRegistration, resolveDragHandle } from './draggableRegistry';
 import { holdShadowRoots } from './dropTarget';
-import { bindPointerListeners } from './synthetic/pickupRecognizer';
+import { bindPointerListeners } from './synthetic/syntheticSensor';
 import { getPreviewSourceIdentity, retargetPreviewSource } from './synthetic/syntheticPreview';
+import type { RootDragStore } from './synthetic/syntheticPreview';
 
 interface GestureSetupEntry {
   count: number;
@@ -34,7 +31,10 @@ const gestureSetups = getSharedSlot<WeakMap<Element, GestureSetupEntry>>(
   () => new WeakMap<Element, GestureSetupEntry>(),
 );
 
-/** The inline styles that stop the browser from handling pointer gestures on an element. */
+/**
+ * Inline styles on a draggable's press area. `manipulation` still lets a touch press
+ * scroll the page before pickup, and turns off double-tap zoom.
+ */
 const GESTURE_STYLES: readonly InlineStyleOverride[] = [
   { property: 'touchAction', cssName: 'touch-action', value: 'manipulation' },
   ...SELECTION_LOCK_STYLES,
@@ -104,9 +104,9 @@ function applyDraggableStaticSetup(
 }
 
 /**
- * Register `element` as a draggable: gesture styles, registry entry, hand-off of a
- * still-settling preview, and the pointer sensor on its document or shadow root.
- * `getParameters` is read on each press and dispatch.
+ * Register `element` as a draggable, with its gesture styles, registry entry, and the
+ * pointer sensor on its document or shadow root. A remounted source also takes back
+ * its drag or settling preview. `getParameters` is read on each press and dispatch.
  */
 export function registerDraggableElement(
   element: HTMLElement,
@@ -115,20 +115,17 @@ export function registerDraggableElement(
     'handle' | 'disabled' | 'kind' | 'previewKey' | 'payload'
   >,
   getParameters: () => DraggableConfig<any, any>,
-  owner?: object,
+  owner?: RootDragStore,
 ): DragCleanupFn {
   const staticSetup = applyDraggableStaticSetup(element, initial);
-  const unregister = addDraggableRegistration(element, getParameters, staticSetup.refresh);
+  const unregister = addDraggableRegistration(element, getParameters, staticSetup.refresh, owner);
   const releaseShadowRoots = holdShadowRoots(element);
   retargetPreviewSource(element, getPreviewSourceIdentity(initial, owner));
   const unbindSensors = bindPointerListeners(element);
 
-  return onceCleanup(() => {
-    staticSetup.release();
-    unregister();
-    releaseShadowRoots();
-    unbindSensors();
-  });
+  return onceCleanup(() =>
+    runAllCleanups([staticSetup.release, unregister, releaseShadowRoots, unbindSensors]),
+  );
 }
 
 export type DraggableConfig<TPayload = undefined, TDragData = unknown> = {
@@ -138,11 +135,11 @@ export type DraggableConfig<TPayload = undefined, TDragData = unknown> = {
   disableStyleElements?: boolean | undefined;
   /**
    * The data attached to this item, available as `source.payload` in the event details
-   * of every drag handler, in a drop target's `canDrop`, and in the preview. Its type
+   * of every drag handler and in a drop target's `canDrop`. Its type
    * comes from `kind`, and it is required when the kind declares one.
    */
-  // Optional here because the public types enforce it. `Draggable.Root.Props`
-  // uses a conditional type, and `registerSource` an overload.
+  // Optional here because `Draggable.Root.Props` and the `registerSource` overloads
+  // require it when the kind declares a payload.
   payload?: DraggablePayload<TPayload> | undefined;
   /**
    * A stable key that lets the drag and its settling preview find this item again after
@@ -201,24 +198,8 @@ export type DraggableConfig<TPayload = undefined, TDragData = unknown> = {
    */
   dragCursor?: string | false | undefined;
   /**
-   * The drag preview of this item. Omit it to use a clone of the source.
-   *
-   * For `registerSource`. `<Draggable.Root>` uses `<Draggable.Preview>` instead.
-   */
-  preview?: DraggablePreviewParameters<NoInfer<TPayload>, NoInfer<TDragData>> | undefined;
-  /**
-   * Called once while the preview is built, before `onMoveStart`. The React layer
-   * installs its preview publisher here, so the public types omit it.
-   * @internal
-   */
-  onGenerateDragPreview?:
-    | ((
-        parameters: DraggablePreviewRenderParameters<NoInfer<TPayload>, NoInfer<TDragData>>,
-      ) => void)
-    | undefined;
-  /**
-   * Event handler called once when the drag starts. The preview exists by then,
-   * so the source can be measured or restyled safely.
+   * Event handler called once when the drag starts. The source is measured by then,
+   * so it can be restyled safely.
    */
   onMoveStart?:
     | ((

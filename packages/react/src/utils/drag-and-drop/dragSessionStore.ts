@@ -6,6 +6,7 @@ import type {
 } from '../../draggable/DraggableProvider';
 import type { DraggableRootRecord } from '../../draggable/root/DraggableRoot';
 import { getSharedSlot } from './sharedState';
+import { getOrCreate } from './utils';
 
 /**
  * Snapshot of the active drag, mirrored from the lifecycle for reactive
@@ -67,7 +68,7 @@ export function setDragSession(state: DragSessionState | null): void {
     slot.sourceVersion += 1;
   }
   slot.store.setState(state);
-  // Read the source back from the store, not from `state`: a session subscriber can
+  // Read the source back from the store, not from `state`. A session subscriber can
   // write again synchronously, and the last call to run must publish the final source.
   const source = slot.store.state?.source ?? null;
   if (source !== slot.mirroredSource) {
@@ -146,12 +147,7 @@ export function createDragTargetStateStore(): DragTargetStateStore {
     if (current === null) {
       return;
     }
-    let set = slot.targetListeners.get(current);
-    if (!set) {
-      set = new Set();
-      slot.targetListeners.set(current, set);
-    }
-    set.add(listener);
+    getOrCreate(slot.targetListeners, current, () => new Set()).add(listener);
   }
 
   function removeFromElement(current: Element | null, listener: () => void): void {
@@ -198,9 +194,9 @@ export function createDragTargetStateStore(): DragTargetStateStore {
 }
 
 /**
- * The lifecycle mutates its `location` during the drag, so everything it hands out
- * (session snapshots, event details) is cloned here. A second clone path could miss
- * a shape change and leak live engine references.
+ * The lifecycle mutates its `location` during the drag, so it clones everything it
+ * hands out, such as session snapshots and event details, through here. A second
+ * clone path could miss a shape change and leak live engine references.
  */
 export function cloneLocationHistory(location: DraggableLocationHistory): DraggableLocationHistory {
   return {

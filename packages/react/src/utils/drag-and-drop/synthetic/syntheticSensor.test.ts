@@ -8,11 +8,11 @@ import {
   mockElementFromPoint,
   registerCleanup,
   setupDragEngineTests,
-  splitEnd,
 } from '../../../../test/dnd';
-import { cancelDrag } from './pickupRecognizer';
+import { cancelDrag } from './syntheticSensor';
 import { WindowAnimationFrame } from '../../windowAnimationFrame';
 import { dragSessionStore } from '../dragSessionStore';
+import { getActiveSession } from '../core/dragSession';
 import type { DraggableRootModifier } from '../../../draggable/root/DraggableRoot';
 import type { DraggableTargetRecord } from '../../../draggable/target/DraggableTarget';
 import { restrictToVerticalAxis } from '../dragModifiers';
@@ -329,11 +329,9 @@ describe('syntheticDrag sensor', () => {
     const tgt = createElement();
     const onTargetChange = vi.fn();
     const onMoveEnd = vi.fn();
-    const onDrop = vi.fn();
     engine.registerSource(src, {
       activation: { pen: { type: 'immediate' } },
-
-      onMoveEnd: splitEnd(onDrop, onMoveEnd),
+      onMoveEnd,
     });
     engine.registerTarget(tgt, {});
     engine.registerMonitor({ onTargetChange });
@@ -381,8 +379,8 @@ describe('syntheticDrag sensor', () => {
     );
 
     expect(onMoveEnd).toHaveBeenCalledTimes(1);
-    expect(onDrop).toHaveBeenCalledTimes(1);
-    expect(onDrop.mock.calls[0][0].target.element).toBe(tgt);
+    expect(onMoveEnd.mock.calls[0][0].reason).toBe('drop');
+    expect(onMoveEnd.mock.calls[0][0].target?.element).toBe(tgt);
   });
 
   it('lostpointercapture (a genuine OS hand-off) still cancels the drag', async () => {
@@ -586,11 +584,9 @@ describe('syntheticDrag sensor', () => {
     const src = createElement();
     const tgt = createElement();
     const onMoveEnd = vi.fn();
-    const onDrop = vi.fn();
     engine.registerSource(src, {
       activation: { touch: { type: 'immediate' } },
-
-      onMoveEnd: splitEnd(onDrop, onMoveEnd),
+      onMoveEnd,
     });
     engine.registerTarget(tgt, {});
 
@@ -619,7 +615,8 @@ describe('syntheticDrag sensor', () => {
 
     touchUp(60, 60, 7);
     expect(onMoveEnd).toHaveBeenCalledTimes(1);
-    expect(onDrop).toHaveBeenCalledTimes(1);
+    expect(onMoveEnd.mock.calls[0][0].reason).toBe('drop');
+    expect(onMoveEnd.mock.calls[0][0].target?.element).toBe(tgt);
   });
 
   it('active-phase window blur cancels the drag and returns the engine to idle', async () => {
@@ -1044,21 +1041,17 @@ describe('syntheticDrag sensor', () => {
     penUp(60, 50);
   });
 
-  it('a throwing preview build tears the whole pickup down and frees the engine', async () => {
+  it('a throwing pickup callback tears the whole pickup down and frees the engine', async () => {
     const { engine } = await renderDnd();
     const el = createElement();
-    const onMoveStart = vi.fn();
     let shouldThrow = true;
+    const onMoveStart = vi.fn(() => {
+      if (shouldThrow) {
+        throw new Error('start boom');
+      }
+    });
     engine.registerSource(el, () => ({
       activation: { touch: { type: 'immediate' } },
-      preview: {
-        render: () => {
-          if (shouldThrow) {
-            throw new Error('preview boom');
-          }
-          return null;
-        },
-      },
       onMoveStart,
     }));
 
@@ -1075,7 +1068,8 @@ describe('syntheticDrag sensor', () => {
     }
     await flushRaf();
 
-    expect(onMoveStart).not.toHaveBeenCalled();
+    expect(onMoveStart).toHaveBeenCalledTimes(1);
+    expect(getActiveSession()).toBeNull();
     // The aborted commit undid everything the pickup had acquired: the source's
     // reservation and the root scroll lock.
     expect(el.hasAttribute('draggable')).toBe(false);
@@ -1086,7 +1080,8 @@ describe('syntheticDrag sensor', () => {
     shouldThrow = false;
     touchDown(el, 50, 50);
     await flushRaf();
-    expect(onMoveStart).toHaveBeenCalledTimes(1);
+    expect(onMoveStart).toHaveBeenCalledTimes(2);
+    expect(getActiveSession()).not.toBeNull();
 
     touchUp(50, 50);
   });
@@ -1453,24 +1448,45 @@ describe('syntheticDrag sensor', () => {
     expect(overlayKeyDown).toHaveBeenCalledTimes(1);
   });
 
-  it('Escape during the pending phase abandons the candidate before it activates', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const onMoveStart = vi.fn();
-    // The default 5px pen distance keeps the gesture pending.
-    engine.registerSource(el, { onMoveStart });
+  // A consumer that cancels when a dialog opens must not see the next move drag.
+  it.each([
+    {
+      name: 'Escape',
+      interrupt: () =>
+        dispatch(window, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    },
+    {
+      name: 'cancelDrag()',
+      interrupt: () =>
+        act(() => {
+          cancelDrag();
+        }),
+    },
+  ])(
+    '$name during the pending phase abandons the candidate before it activates',
+    async ({ interrupt }) => {
+      const { engine } = await renderDnd();
+      const el = createElement();
+      const onMoveStart = vi.fn();
+      const onMoveEnd = vi.fn();
+      // The default 5px pen distance keeps the gesture pending.
+      engine.registerSource(el, { onMoveStart, onMoveEnd });
 
-    penDown(el, 50, 50);
-    dispatch(window, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      penDown(el, 50, 50);
+      expect(el).toHaveAttribute('draggable');
+      interrupt();
 
-    // The pending phase was torn down, so the source is no longer reserved.
-    expect(el.hasAttribute('draggable')).toBe(false);
+      // Nothing activated, so no end event fires, and the pending phase was torn
+      // down, so the source is no longer reserved.
+      expect(onMoveEnd).not.toHaveBeenCalled();
+      expect(el).not.toHaveAttribute('draggable');
 
-    // Clearing the distance threshold after Escape can't revive the candidate.
-    penMove(60, 50);
-    await flushRaf();
-    expect(onMoveStart).not.toHaveBeenCalled();
-  });
+      // Clearing the distance threshold afterwards can't revive the candidate.
+      penMove(60, 50);
+      await flushRaf();
+      expect(onMoveStart).not.toHaveBeenCalled();
+    },
+  );
 
   it('a pending-phase pointermove with no buttons pressed abandons the candidate (missed release)', async () => {
     const { engine } = await renderDnd();
@@ -1608,48 +1624,6 @@ describe('syntheticDrag sensor', () => {
     // is 0.375. Anchored at activation, it would be (95 - 40) / 200 = 0.275,
     // which rounds to 0.25.
     expect(record.getSnappedLocalPoint({ anchor: 'source' }).x).toBe(0.375);
-  });
-
-  it('cancelDrag() during the pending phase abandons the candidate before it activates', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const onMoveStart = vi.fn();
-    const onMoveEnd = vi.fn();
-    // The default 5px pen distance keeps the gesture pending.
-    engine.registerSource(el, { onMoveStart, onMoveEnd });
-
-    penDown(el, 50, 50);
-    act(() => {
-      cancelDrag();
-    });
-
-    // Nothing activated, so no end event fires, but the candidate is gone. A
-    // consumer that cancels when a dialog opens must not see the next move drag.
-    expect(onMoveEnd).not.toHaveBeenCalled();
-    expect(el.hasAttribute('draggable')).toBe(false);
-    penMove(60, 50);
-    await flushRaf();
-    expect(onMoveStart).not.toHaveBeenCalled();
-  });
-
-  it('reports an outside release (not a cancel) when released outside any drop target', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const onMoveEnd = vi.fn();
-    engine.registerSource(el, {
-      activation: { touch: { type: 'immediate' } },
-      onMoveEnd,
-    });
-
-    touchDown(el, 50, 50);
-    await flushRaf();
-    // Release over empty space. No drop target was ever entered.
-    touchUp(60, 60);
-
-    expect(onMoveEnd).toHaveBeenCalledTimes(1);
-    expect(onMoveEnd.mock.calls[0][0].location.current.targets).toEqual([]);
-    expect(onMoveEnd.mock.calls[0][0].reason).toBe('outside-release');
-    expect(onMoveEnd.mock.calls[0][0].target).toBeNull();
   });
 
   it('treats a pointermove with no buttons pressed as a cancel (missed release)', async () => {
@@ -2233,8 +2207,6 @@ describe('syntheticDrag sensor', () => {
       const localPoints: Array<{ x: number; y: number }> = [];
       engine.registerSource(source, {
         activation: { touch: { type: 'immediate' } },
-        // Custom content, whose host the engine removes as the drag ends.
-        preview: { render: () => 'Preview' },
       });
       engine.registerTarget(target, {
         onDraggableDrop: (eventDetails) => {
@@ -2328,7 +2300,7 @@ describe('syntheticDrag sensor', () => {
     expect(onMoveEnd).toHaveBeenCalledTimes(1);
   });
 
-  it('routes a mouse pointerdown through the synthetic path', async () => {
+  it("starts and ends a drag from a mouse press, reporting pointerType 'mouse'", async () => {
     const { engine } = await renderDnd();
     const el = createElement();
     const onMoveStart = vi.fn();
@@ -3567,10 +3539,9 @@ describe('syntheticDrag sensor', () => {
     });
   });
 
-  // The recipe from the testing guide, run as a consumer would copy it. `buttons`
-  // is easy to leave off, and it fails in two different ways depending on which
-  // event lacks it.
-  describe('the documented pointer-drag recipe', () => {
+  // Raw pointer events with an explicit `buttons`, which tells a held move from a
+  // missed release.
+  describe('raw pointer moves during an active drag', () => {
     function pointerDown(el: HTMLElement) {
       dispatch(
         el,
@@ -3661,39 +3632,6 @@ describe('syntheticDrag sensor', () => {
       pointerUp(60);
     });
 
-    it('drops when every move carries buttons: 1', async () => {
-      const { engine } = await renderDnd();
-      const source = createElement();
-      const onMoveEnd = vi.fn();
-      engine.registerSource(source, { onMoveEnd });
-
-      pointerDown(source);
-      pointerMove(40, 1);
-      pointerMove(120, 1);
-      pointerUp(120);
-
-      expect(onMoveEnd).toHaveBeenCalledTimes(1);
-      // jsdom cannot hit-test, so the drop resolves to no target rather than throwing.
-      expect(onMoveEnd.mock.calls[0][0].reason).toBe('outside-release');
-    });
-
-    it('never starts a drag when the move that would commit it omits buttons', async () => {
-      const { engine } = await renderDnd();
-      const source = createElement();
-      const onMoveStart = vi.fn();
-      const onMoveEnd = vi.fn();
-      engine.registerSource(source, { onMoveStart, onMoveEnd });
-
-      pointerDown(source);
-      pointerMove(40, 0);
-      pointerMove(120, 0);
-
-      // The pending gesture is abandoned before it commits, so nothing fires, not
-      // even a cancel.
-      expect(onMoveStart).not.toHaveBeenCalled();
-      expect(onMoveEnd).not.toHaveBeenCalled();
-    });
-
     it('cancels with missed-release when buttons drops to 0 and no pointerup follows', async () => {
       const { engine } = await renderDnd();
       const source = createElement();
@@ -3745,6 +3683,266 @@ describe('syntheticDrag sensor', () => {
 
       expect(onMoveEnd).toHaveBeenCalledTimes(1);
       expect(onMoveEnd.mock.calls[0][0].reason).toBe('outside-release');
+    });
+  });
+
+  describe('gesture end', () => {
+    /** Stub pointer capture on `element`, which jsdom lacks, and return the captured ids. */
+    function stubPointerCapture(element: Element): Set<number> {
+      const captured = new Set<number>();
+      element.setPointerCapture = (pointerId: number) => {
+        captured.add(pointerId);
+      };
+      element.hasPointerCapture = (pointerId: number) => captured.has(pointerId);
+      element.releasePointerCapture = (pointerId: number) => {
+        captured.delete(pointerId);
+      };
+      registerCleanup(() => {
+        Reflect.deleteProperty(element, 'setPointerCapture');
+        Reflect.deleteProperty(element, 'hasPointerCapture');
+        Reflect.deleteProperty(element, 'releasePointerCapture');
+      });
+      return captured;
+    }
+
+    /** Whether a listener cancels a `type` event dispatched on `target`. */
+    function isPrevented(target: EventTarget, type: string): boolean {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      dispatch(target, event);
+      return event.defaultPrevented;
+    }
+
+    function pressEscape(): void {
+      dispatch(window, new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }
+
+    function penCancel(): void {
+      dispatch(
+        getTouchDownTarget(),
+        new PointerEvent('pointercancel', { pointerType: 'pen', pointerId: 1, bubbles: true }),
+      );
+    }
+
+    it.each([
+      { name: 'a drop', keepsContextMenuSuppressed: false, end: () => penUp(60, 60) },
+      { name: 'Escape', keepsContextMenuSuppressed: true, end: pressEscape },
+      { name: 'pointercancel', keepsContextMenuSuppressed: true, end: penCancel },
+      {
+        name: 'a window blur',
+        keepsContextMenuSuppressed: true,
+        end: () => dispatch(window, new Event('blur')),
+      },
+      {
+        name: 'cancelDrag()',
+        keepsContextMenuSuppressed: true,
+        end: () => act(() => cancelDrag()),
+      },
+      {
+        name: 'a missed release',
+        keepsContextMenuSuppressed: true,
+        end: async () => {
+          dispatch(
+            getTouchDownTarget(),
+            new PointerEvent('pointermove', {
+              pointerType: 'pen',
+              pointerId: 1,
+              clientX: 60,
+              clientY: 60,
+              buttons: 0,
+              bubbles: true,
+            }),
+          );
+          await flushRaf();
+        },
+      },
+    ])(
+      'an active drag ended by $name releases everything the gesture holds',
+      async ({ end, keepsContextMenuSuppressed }) => {
+        const { engine } = await renderDnd();
+        const el = createElement();
+        engine.registerSource(el, { activation: { pen: { type: 'immediate' } } });
+        const bodyCapture = stubPointerCapture(document.body);
+        const root = document.documentElement;
+
+        penDown(el, 50, 50);
+        // The drag cursor locks on the frame after the lift.
+        await flushRaf(2);
+        expect(getActiveSession()).not.toBeNull();
+        expect(el.getAttribute('draggable')).toBe('false');
+        expect(bodyCapture.has(1)).toBe(true);
+        expect(root.style.touchAction).toBe('none');
+        expect(root.classList.contains('baseui-dragging')).toBe(true);
+        expect(isPrevented(el, 'touchmove')).toBe(true);
+        expect(isPrevented(el, 'dragstart')).toBe(true);
+
+        await end();
+
+        expect(getActiveSession()).toBeNull();
+        expect(el.hasAttribute('draggable')).toBe(false);
+        expect(bodyCapture.size).toBe(0);
+        expect(root.style.touchAction).toBe('');
+        expect(root.classList.contains('baseui-dragging')).toBe(false);
+        expect(isPrevented(el, 'touchmove')).toBe(false);
+        expect(isPrevented(el, 'dragstart')).toBe(false);
+        // The one release that depends on the end: an interruption keeps the
+        // long-press menu suppressed.
+        expect(isPrevented(el, 'contextmenu')).toBe(keepsContextMenuSuppressed);
+
+        // Nothing stays held, so the next press drags.
+        penDown(el, 50, 50, 2);
+        expect(getActiveSession()).not.toBeNull();
+        penUp(50, 50, 2);
+      },
+    );
+
+    it.each([
+      {
+        name: 'a release',
+        failure: null,
+        keepsContextMenuSuppressed: false,
+        end: () => penUp(50, 50),
+      },
+      { name: 'Escape', failure: null, keepsContextMenuSuppressed: true, end: pressEscape },
+      { name: 'pointercancel', failure: null, keepsContextMenuSuppressed: true, end: penCancel },
+      {
+        name: 'a window blur',
+        failure: null,
+        keepsContextMenuSuppressed: true,
+        end: () => dispatch(window, new Event('blur')),
+      },
+      {
+        name: 'cancelDrag()',
+        failure: null,
+        keepsContextMenuSuppressed: true,
+        end: () => act(() => cancelDrag()),
+      },
+      {
+        name: 'an onBeforeMoveStart veto',
+        failure: 'veto',
+        keepsContextMenuSuppressed: false,
+        end: () => penMove(60, 50),
+      },
+      {
+        name: 'a throwing onMoveStart',
+        failure: 'throw',
+        keepsContextMenuSuppressed: false,
+        end: () => {
+          // The throw escapes the `pointermove` listener after the gesture ended.
+          const onError = (event: Event) => event.preventDefault();
+          const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+          window.addEventListener('error', onError);
+          try {
+            penMove(60, 50);
+          } finally {
+            window.removeEventListener('error', onError);
+            consoleErrorSpy.mockRestore();
+          }
+        },
+      },
+    ])(
+      'a press ended by $name before its drag starts releases everything the gesture holds',
+      async ({ end, failure, keepsContextMenuSuppressed }) => {
+        const { engine } = await renderDnd();
+        const el = createElement();
+        let failing = true;
+        // The default 5px pen distance keeps the press pending until it moves.
+        engine.registerSource(el, {
+          onBeforeMoveStart: (eventDetails) => {
+            if (failing && failure === 'veto') {
+              eventDetails.cancel();
+            }
+          },
+          onMoveStart: () => {
+            if (failing && failure === 'throw') {
+              throw new Error('start boom');
+            }
+          },
+        });
+        const pressCapture = stubPointerCapture(el);
+        const root = document.documentElement;
+
+        penDown(el, 50, 50);
+        // Touch and pen implicitly capture the press target.
+        pressCapture.add(1);
+        expect(getActiveSession()).toBeNull();
+        expect(el.getAttribute('draggable')).toBe('false');
+        expect(isPrevented(el, 'dragstart')).toBe(true);
+
+        end();
+
+        expect(getActiveSession()).toBeNull();
+        expect(el.hasAttribute('draggable')).toBe(false);
+        expect(pressCapture.size).toBe(0);
+        // Only taken once a pickup starts, as the throwing `onMoveStart` does.
+        expect(root.style.touchAction).toBe('');
+        expect(isPrevented(el, 'dragstart')).toBe(false);
+        expect(isPrevented(el, 'contextmenu')).toBe(keepsContextMenuSuppressed);
+
+        // Nothing stays held, so the next press drags.
+        failing = false;
+        penDown(el, 50, 50, 2);
+        penMove(60, 50, 2);
+        expect(getActiveSession()).not.toBeNull();
+        penUp(60, 50, 2);
+      },
+    );
+
+    it('ends the drag when a start callback ends its gesture through a detached-document recovery', async () => {
+      const { engine } = await renderDnd();
+      const topEl = createElement();
+      engine.registerSource(topEl, {});
+      const iframe = document.createElement('iframe');
+      document.body.appendChild(iframe);
+      registerCleanup(() => iframe.remove());
+      const iframeDoc = iframe.contentDocument!;
+      iframeDoc.elementFromPoint = () => null;
+      const iframeEl = iframeDoc.createElement('div');
+      iframeEl.getBoundingClientRect = () => new DOMRect(0, 0, 200, 100);
+      iframeDoc.body.appendChild(iframeEl);
+      const onMoveEnd = vi.fn();
+      engine.registerSource(iframeEl, {
+        activation: { mouse: { type: 'immediate' } },
+        onMoveStart() {
+          iframe.remove();
+          if (isJSDOM) {
+            Object.defineProperty(iframeDoc, 'defaultView', { value: null, configurable: true });
+          }
+          // A press elsewhere finds the gesture's document detached and ends the
+          // gesture while its drag is still starting.
+          topEl.dispatchEvent(
+            new PointerEvent('pointerdown', {
+              pointerType: 'mouse',
+              pointerId: 2,
+              clientX: 50,
+              clientY: 50,
+              button: 0,
+              buttons: 1,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        },
+        onMoveEnd,
+      });
+
+      dispatch(
+        iframeEl,
+        new PointerEvent('pointerdown', {
+          pointerType: 'mouse',
+          pointerId: 1,
+          clientX: 10,
+          clientY: 10,
+          button: 0,
+          buttons: 1,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+
+      expect(onMoveEnd).toHaveBeenCalledOnce();
+      expect(onMoveEnd.mock.calls[0][0].reason).toBe('document-detached');
+      expect(getActiveSession()).toBeNull();
+      expect(document.documentElement.style.touchAction).toBe('');
     });
   });
 });

@@ -263,11 +263,9 @@ const ref: React.Ref<HTMLDivElement> = null;
 />;
 
 // One element, both roles: the drop target composes onto the drag source.
-<Draggable.Root
-  kind={card}
-  payload={{ id: 'a' }}
-  render={<Draggable.Target accept={card} payload={{ index: 0 }} />}
-/>;
+<Draggable.Root kind={card} payload={{ id: 'a' }}>
+  <Draggable.Trigger render={<Draggable.Target accept={card} payload={{ index: 0 }} />} />
+</Draggable.Root>;
 
 // An extracted handler typed for another payload is rejected: the payload type comes
 // from `payload`.
@@ -342,12 +340,9 @@ const dragSlot = Draggable.createKind<SlotPayload, { entered: boolean }>('drag-s
     expectType<{ entered: boolean } | undefined, typeof eventDetails.currentTarget.dragData>(
       eventDetails.currentTarget.dragData,
     );
-    eventDetails.currentTarget.updatePayload({ index: 1 });
     eventDetails.currentTarget.updateDragData({ entered: true });
     // @ts-expect-error the target has its own drag data type.
     eventDetails.currentTarget.updateDragData({ offset: 1 });
-    // @ts-expect-error the target keeps its payload type.
-    eventDetails.currentTarget.updatePayload({ id: 'a' });
   }}
 />;
 

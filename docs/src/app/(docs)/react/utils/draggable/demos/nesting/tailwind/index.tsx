@@ -42,17 +42,22 @@ function Layer({
   onKeyDown: (event: React.KeyboardEvent<HTMLElement>, id: LayerId) => void;
 }) {
   return (
-    <Draggable.Root
-      kind={layerKind}
-      payload={id}
-      className={LAYER_CLASS}
-      data-layer-id={id}
-      tabIndex={0}
-      aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-      onKeyDown={(event) => onKeyDown(event, id)}
-    >
-      {id === 'chart' ? <ChartIcon /> : <NoteIcon />}
-      {id === 'chart' ? 'Chart' : 'Note'}
+    <Draggable.Root kind={layerKind} payload={id}>
+      <Draggable.Trigger
+        className={LAYER_CLASS}
+        data-layer-id={id}
+        tabIndex={0}
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+        onKeyDown={(event) => onKeyDown(event, id)}
+      >
+        {id === 'chart' ? <ChartIcon /> : <NoteIcon />}
+        {id === 'chart' ? 'Chart' : 'Note'}
+      </Draggable.Trigger>
+      <Draggable.Portal>
+        <Draggable.Positioner>
+          <Draggable.Preview />
+        </Draggable.Positioner>
+      </Draggable.Portal>
     </Draggable.Root>
   );
 }
@@ -91,9 +96,7 @@ export default function NestedDropTargets() {
     const id = focusLayerRef.current;
     if (id) {
       focusLayerRef.current = null;
-      rootRef.current
-        ?.querySelector<HTMLElement>(`[data-layer-id="${id}"]:not([data-drag-preview])`)
-        ?.focus();
+      rootRef.current?.querySelector<HTMLElement>(`[data-layer-id="${id}"]`)?.focus();
     }
   }, [locations]);
 

@@ -1,14 +1,7 @@
 import { fastObjectShallowCompare } from '@base-ui/utils/fastObjectShallowCompare';
-import { ownerDocument, ownerWindow } from '@base-ui/utils/owner';
-import { isShadowRoot } from '@floating-ui/utils/dom';
-import { contains } from '@base-ui/utils/shadowDom';
-import type {
-  DraggableInput,
-  DraggablePointerType,
-  DraggablePosition,
-} from '../../draggable/DraggableProvider';
-import { getParentElement } from '../getParentElement';
-import { getElementAtPoint } from '../getElementAtPoint';
+import { ownerWindow } from '@base-ui/utils/owner';
+import type { DraggableInput, DraggablePosition } from '../../draggable/DraggableProvider';
+import { getComposedParentElement } from './composedTree';
 import {
   getOwnLinearTransform,
   identityLinearTransform,
@@ -16,10 +9,9 @@ import {
 } from './linearTransform';
 
 /**
- * Marks the element the engine positions: `"clone"` for the source's clone, `"content"`
- * for the copy of a custom preview's content. The engine finds the preview through it,
- * even while it settles after the drag. Internal; the public styling hook on the same
- * element is `data-drag-preview`.
+ * Marks the element the engine positions: a `Draggable.Positioner`, or the copy it leaves
+ * when its root unmounts mid-drag. Internal; the public styling hook is
+ * `data-drag-preview`, on the `Draggable.Preview` inside it.
  */
 export const PREVIEW_ELEMENT_ATTRIBUTE = 'data-base-ui-drag-preview';
 
@@ -96,107 +88,10 @@ export function resolveElementReference<T extends Element, TArgument = void>(
   return reference;
 }
 
-const NO_CLOSED_ROOTS: ReadonlyMap<Element, ShadowRoot> = new Map();
-
-/**
- * The parent of `element` in the composed tree: its assigned slot, then its parent, then
- * its shadow host. `assignedSlot` is `null` for a slot in a closed shadow root, which would
- * skip whatever wraps the `<slot>`, so the slot is looked up in `closedRootsByHost` instead.
- */
-export function getComposedParentElement(
-  element: Element,
-  closedRootsByHost: ReadonlyMap<Element, ShadowRoot> = NO_CLOSED_ROOTS,
-): Element | null {
-  if (closedRootsByHost.size > 0 && element.assignedSlot === null) {
-    const host = element.parentElement;
-    const root = host === null ? undefined : closedRootsByHost.get(host);
-    if (root !== undefined) {
-      for (const slot of root.querySelectorAll('slot')) {
-        if (slot.assignedElements().includes(element)) {
-          return slot;
-        }
-      }
-    }
-  }
-  return getParentElement(element);
-}
-
-/** The event root that can observe a node before closed-shadow retargeting. */
-export function getDragEventRoot(node: Element): Document | ShadowRoot {
-  const root = node.getRootNode();
-  return isShadowRoot(root) ? root : ownerDocument(node);
-}
-
-/**
- * Hit-tests the point, descending into shadow roots since `elementFromPoint` stops at the
- * host. `rootsByHost` supplies the registered closed roots, which `Element.shadowRoot`
- * hides. Never throws: it runs from the activation commit, outside any containment, where
- * a `TypeError` would leave the sensor refusing every later pickup.
- */
-export function deepElementFromPoint(
-  doc: Document,
-  clientX: number,
-  clientY: number,
-  rootsByHost: ReadonlyMap<Element, ShadowRoot>,
-): Element | null {
-  if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) {
-    return null;
-  }
-  let hit = getElementAtPoint(doc, clientX, clientY);
-  let innerRoot = hit ? (hit.shadowRoot ?? rootsByHost.get(hit)) : undefined;
-  while (innerRoot) {
-    const inner = getElementAtPoint(innerRoot, clientX, clientY);
-    if (!inner || inner === hit) {
-      break;
-    }
-    hit = inner;
-    innerRoot = hit.shadowRoot ?? rootsByHost.get(hit);
-  }
-  return hit;
-}
-
-/**
- * {@link deepElementFromPoint}, skipping the drag preview. Consumer preview content
- * can set `pointer-events: auto` and would then pin drop-target resolution to the
- * preview. On such a hit, hide the preview synchronously and hit-test again. No
- * repaint happens in between, so nothing flickers.
- */
-export function elementFromPointIgnoring(
-  doc: Document,
-  clientX: number,
-  clientY: number,
-  ignore: HTMLElement | null,
-  rootsByHost: ReadonlyMap<Element, ShadowRoot>,
-): Element | null {
-  const found = deepElementFromPoint(doc, clientX, clientY, rootsByHost);
-  if (!found || ignore == null || !contains(ignore, found)) {
-    return found;
-  }
-  // Not `visibility: hidden`: a descendant with `visibility: visible` would stay
-  // hit-testable. `ignore` is the preview, never the engine's `[popover]` wrapper,
-  // so this doesn't close the popover that keeps it in the top layer.
-  const previousDisplay = ignore.style.display;
-  ignore.style.display = 'none';
-  const behind = deepElementFromPoint(doc, clientX, clientY, rootsByHost);
-  ignore.style.display = previousDisplay;
-  return behind;
-}
-
-/**
- * Whether a document's browsing context is gone (iframe removed, popout closed). A
- * drag there never gets an ending event, since its listeners lived in the dead
- * realm, so the sensors reset instead of refusing every later pickup. Connection
- * isn't checked: a virtualizer can detach the dragged node while its document lives.
- */
-export function isDetachedDocument(doc: Document): boolean {
-  const win = doc.defaultView;
-  return win === null || win.closed === true;
-}
-
 /**
  * The layout viewport rect in client coordinates. `innerWidth/innerHeight` include
  * the scrollbar gutter, where `elementFromPoint` finds nothing, so they're only the
- * fallback when layout reports 0 (detached document, jsdom).
+ * fallback when layout reports 0, as in a detached document or jsdom.
  */
 export function getViewportRect(win: Window) {
   const docEl = win.document.documentElement;
@@ -211,26 +106,6 @@ export function isPointInRect(
   rect: { left: number; top: number; right: number; bottom: number },
 ): boolean {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-}
-
-export function normalizePointerType(raw: string | undefined): DraggablePointerType {
-  if (raw === 'touch' || raw === 'pen') {
-    return raw;
-  }
-  return 'mouse';
-}
-
-export function getInput(event: MouseEvent & { pointerType?: string | undefined }): DraggableInput {
-  return {
-    button: event.button,
-    buttons: event.buttons,
-    clientX: event.clientX,
-    clientY: event.clientY,
-    pageX: event.pageX,
-    pageY: event.pageY,
-    pointerType: normalizePointerType(event.pointerType),
-    ...getModifierKeys(event),
-  };
 }
 
 /**
@@ -258,25 +133,6 @@ export const NO_MODIFIER_KEYS: DragModifierKeys = {
   altKey: false,
   metaKey: false,
 };
-
-export function getModifierKeys(event: KeyboardEvent | MouseEvent): DragModifierKeys {
-  return {
-    ctrlKey: event.ctrlKey,
-    shiftKey: event.shiftKey,
-    altKey: event.altKey,
-    metaKey: event.metaKey,
-  };
-}
-
-/** Lets a key press that changes no modifier be ignored. */
-export function modifierKeysChanged(a: DragModifierKeys, b: DragModifierKeys): boolean {
-  return (
-    a.ctrlKey !== b.ctrlKey ||
-    a.shiftKey !== b.shiftKey ||
-    a.altKey !== b.altKey ||
-    a.metaKey !== b.metaKey
-  );
-}
 
 /**
  * Runs a consumer callback and, if it throws, logs the error with `message` and `element`
@@ -343,8 +199,8 @@ export function safeCallConsumer<T>(
 }
 
 /**
- * Whether `element` resolves to right-to-left. `getComputedStyle` forces style
- * resolution, so the auto-scroller caches the result per element.
+ * Whether `element` resolves to right-to-left. It forces a style resolve, so per-frame
+ * callers cache it.
  */
 export function isRtlElement(element: Element): boolean {
   let current: Element | null = element;
@@ -376,7 +232,7 @@ export interface OverflowFlags {
 const SCROLLABLE_OVERFLOW = new Set(['auto', 'scroll', 'overlay']);
 const BLOCKED_OVERFLOW = new Set(['hidden', 'clip']);
 
-// Check the shorthand alongside each longhand, not as a fallback: jsdom reports
+// Check the shorthand alongside each longhand, not as a fallback, since jsdom reports
 // `visible` for the longhands when only `overflow` is set. In a browser, a two-value
 // shorthand such as `"hidden auto"` matches neither set, so the longhands decide.
 function onAxis(values: Set<string>, longhand: string, shorthand: string): boolean {
@@ -411,10 +267,7 @@ export function getOwnZoom(node: Element, style: CSSStyleDeclaration): number {
   return usableScale(Number.parseFloat(style.zoom || (node as HTMLElement).style?.zoom || ''));
 }
 
-/**
- * The product of `zoom` on the element and its ancestors. Unlike transforms, zoom
- * still compounds when a preview enters the top layer.
- */
+/** The product of `zoom` on the element and its ancestors. */
 export function getElementZoom(element: HTMLElement): number {
   const win = ownerWindow(element);
   let zoom = 1;
@@ -464,6 +317,7 @@ export function getElementScale(element: HTMLElement): DraggablePosition {
     }
     // `zoom` isn't a transform, so it compounds outside the matrix.
     zoom *= getOwnZoom(node, style);
+    // The top layer escapes its ancestors' transforms, but not their `zoom`.
     if (isOpenPopover(node)) {
       escapedTransforms = true;
     }
@@ -488,50 +342,4 @@ export function unadoptStyleSheet(root: DocumentOrShadowRoot, sheet: CSSStyleShe
   if (root.adoptedStyleSheets.includes(sheet)) {
     root.adoptedStyleSheets = root.adoptedStyleSheets.filter((adopted) => adopted !== sheet);
   }
-}
-
-/** `buttons` is a bitmask, and bit 0 is the primary button. */
-export function isPrimaryHeld(event: PointerEvent): boolean {
-  return event.buttons % 2 !== 0;
-}
-
-/** Installed only while a gesture is alive (see `onPointerDown` and `startDrag`). */
-export function preventContextMenu(event: Event): void {
-  event.preventDefault();
-}
-
-/**
- * Block the native HTML5 drag that a nested `<img>` or `<a href>` starts from the same
- * press. `draggable="false"` on the source doesn't cover its descendants.
- */
-export function preventNativeDragStart(event: Event): void {
-  event.preventDefault();
-}
-
-/**
- * Run a pointer capture operation, swallowing the `DOMException` it throws when the
- * pointer is no longer active or capture was already released. Checked against the
- * element's realm, since an iframe or popout has its own `DOMException`.
- */
-export function swallowPointerCaptureError(element: Element, operation: () => void): void {
-  try {
-    operation();
-  } catch (err) {
-    if (!(err instanceof ownerWindow(element).DOMException)) {
-      throw err;
-    }
-  }
-}
-
-export function releasePointerCaptureSafely(element: Element, pointerId: number): void {
-  swallowPointerCaptureError(element, () => {
-    if (element.hasPointerCapture?.(pointerId)) {
-      element.releasePointerCapture(pointerId);
-    }
-  });
-}
-
-export function setPointerCaptureSafely(element: Element, pointerId: number): void {
-  // Optional-chained so jsdom (no pointer capture) no-ops instead of throwing.
-  swallowPointerCaptureError(element, () => element.setPointerCapture?.(pointerId));
 }

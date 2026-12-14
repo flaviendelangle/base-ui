@@ -1,17 +1,11 @@
 import type { DraggableRootRecord } from '../../draggable/root/DraggableRoot';
 import { getSharedSlot } from './sharedState';
 import { getRegistration, refreshDraggableStaticSetup } from './draggableRegistry';
-import { notifyDragSourceUpdated } from './dragSessionStore';
+import { dragSourceStore, notifyDragSourceUpdated } from './dragSessionStore';
 import { getActiveSession } from './core/dragSession';
-import { syncParticipantPayload } from './participantData';
-import type { ParticipantPayload } from './participantData';
+import type { DraggableConfig } from './draggable';
 
-const sourcePayloads = getSharedSlot(
-  'dragSource.payloads',
-  () => new WeakMap<DraggableRootRecord, ParticipantPayload>(),
-);
-
-// Set while a `payload` prop change is being published, until the next microtask.
+// Set from a `payload` prop publish until the next microtask (see `refreshDragSource`).
 const propSync = getSharedSlot('dragSource.propSync', () => ({ notifying: false }));
 
 /**
@@ -24,30 +18,23 @@ export function createDragSource(
   initialPayload: unknown,
   dragHandle: Element | null,
 ): DraggableRootRecord {
-  const registration = getRegistration(element);
-  const data = syncParticipantPayload(registration ?? {}, kind, initialPayload);
+  let payload = initialPayload;
   let dragData: unknown;
 
   const source: DraggableRootRecord = {
     element,
     kind,
     handle: dragHandle,
+    // Once the element unregisters or changes kind, returns the last value this record read.
     get payload() {
-      return readPayload();
+      const parameters = readSourceParameters(source);
+      if (parameters) {
+        payload = parameters.payload;
+      }
+      return payload;
     },
     get dragData() {
       return dragData;
-    },
-    updatePayload(nextPayload) {
-      readPayload();
-      if (data.update(nextPayload)) {
-        // Every record of this registration shares `data`, so notify the active
-        // drag's record even when it isn't this one.
-        const activeSource = getActiveSession()?.source;
-        if (activeSource && sourcePayloads.get(activeSource) === data) {
-          notifyDragSourceUpdated(activeSource);
-        }
-      }
     },
     updateDragData(nextDragData) {
       if (!Object.is(dragData, nextDragData)) {
@@ -56,68 +43,54 @@ export function createDragSource(
       }
     },
   };
-  function readPayload() {
-    const parameters = getRegistration(source.element)?.();
-    if (parameters?.kind.id === kind) {
-      data.sync(parameters.payload);
-    }
-    return data.payload;
-  }
-
-  sourcePayloads.set(source, data);
   return source;
 }
 
 /**
- * Apply a registered source's latest parameters: gesture styles follow `disabled` and
+ * The latest parameters registered on the source's element, or `undefined` once the
+ * element unregisters or its kind no longer matches the drag's.
+ */
+export function readSourceParameters(
+  source: DraggableRootRecord,
+): DraggableConfig<any, any> | undefined {
+  const parameters = getRegistration(source.element)?.();
+  return parameters?.kind.id === source.kind ? parameters : undefined;
+}
+
+/**
+ * Apply a registered source's latest parameters. Gesture styles follow `disabled` and
  * `handle`, and a changed `payload` reaches `useActiveDrag()` during its drag. Moving
- * the styles mid-drag is harmless: `touch-action` no longer applies to the gesture,
- * and the root lock prevents text selection.
+ * the styles mid-drag is safe, since `touch-action` no longer affects a running gesture
+ * and the root lock blocks text selection.
  */
 export function refreshDragSource(element: HTMLElement): void {
-  const parameters = refreshDraggableStaticSetup(element);
-  if (parameters !== undefined) {
-    syncActiveDragSourcePayload(element, parameters.kind.id, parameters.payload);
-  }
-}
-
-/**
- * Syncs a committed `payload` prop into the source's payload store. A render that
- * passes the same `payload` keeps a value set through `updatePayload()`.
- */
-export function syncActiveDragSourcePayload(
-  element: HTMLElement | null,
-  kind: symbol,
-  payload: unknown,
-): void {
-  if (element === null) {
+  refreshDraggableStaticSetup(element);
+  const source = getActiveSession()?.source;
+  if (
+    source?.element !== element ||
+    // Already published, for example by a drag data update in the same commit.
+    Object.is(dragSourceStore.state?.payload, source.payload)
+  ) {
     return;
   }
-  const source = getActiveSession()?.source;
-  if (source?.element === element && source.kind === kind) {
-    // Publish at most one prop change per synchronous render cascade. Otherwise an
-    // inline `payload={{ ... }}` loops until React throws: publishing re-renders a
-    // `useActiveDrag()` reader that renders this root with a new object. The cascade
-    // flushes before the microtask; later changes in it are stored silently.
-    if (sourcePayloads.get(source)?.sync(payload) && !propSync.notifying) {
-      propSync.notifying = true;
-      queueMicrotask(() => {
-        propSync.notifying = false;
-      });
-      notifyDragSourceUpdated(source);
-    }
-  } else {
-    const registration = getRegistration(element);
-    if (registration) {
-      syncParticipantPayload(registration, kind, payload);
-    }
+  // Publish at most one prop change per synchronous render cascade. Publishing re-renders
+  // `useActiveDrag()` readers, and one that renders this root with an inline
+  // `payload={{ ... }}` would loop until React throws. The cascade ends before the
+  // microtask, and the record reads later changes live.
+  if (!propSync.notifying) {
+    propSync.notifying = true;
+    queueMicrotask(() => {
+      propSync.notifying = false;
+    });
+    notifyDragSourceUpdated(source);
   }
 }
 
 /**
- * Moves the active drag source to a new node, such as a row a virtualizer remounted,
- * along with the preview's `data-dragging` marking. Does nothing unless `oldElement`
- * is the active source, so an unrelated draggable can't take over the session.
+ * Moves the active drag source to a new node, such as a row a virtualizer remounted.
+ * The preview calls it when it hands the drag over (see `retargetPreviewSource`).
+ * Does nothing unless `oldElement` is the active source, so an unrelated draggable
+ * can't take over the session.
  */
 export function retargetDragSource(oldElement: Element, newElement: HTMLElement): void {
   const session = getActiveSession();
@@ -127,8 +100,7 @@ export function retargetDragSource(oldElement: Element, newElement: HTMLElement)
   const source = session.source;
   // Mutated in place so it stays `===` to the `source` of every event in the drag.
   source.element = newElement;
-  // Publishes a new copy (see `dragSourceStore`); the mutated object alone would leave
-  // `useActiveDrag()` and `Draggable.Root`'s `dragging` reading the detached node.
+  // `dragSourceStore` holds a copy, so the mutation alone would leave `useActiveDrag()`
+  // reading the detached node.
   notifyDragSourceUpdated(source);
-  session.preview?.retargetSource(newElement);
 }

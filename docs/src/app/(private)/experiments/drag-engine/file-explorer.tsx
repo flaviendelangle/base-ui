@@ -61,17 +61,21 @@ function FileIcon({ className }: { className: string }) {
   );
 }
 
-// A compact card follows the pointer instead of a clone of the whole tile.
+// A compact card follows the pointer instead of a copy of the whole tile.
 function NodePreview({ node }: { node: FileNode }) {
   return (
-    <Draggable.Preview className={styles.Preview} offset="pointer">
-      {node.type === 'folder' ? (
-        <FolderIcon className={styles.PreviewIcon} />
-      ) : (
-        <FileIcon className={styles.PreviewIcon} />
-      )}
-      {node.name}
-    </Draggable.Preview>
+    <Draggable.Portal>
+      <Draggable.Positioner offset="pointer">
+        <Draggable.Preview className={styles.Preview}>
+          {node.type === 'folder' ? (
+            <FolderIcon className={styles.PreviewIcon} />
+          ) : (
+            <FileIcon className={styles.PreviewIcon} />
+          )}
+          {node.name}
+        </Draggable.Preview>
+      </Draggable.Positioner>
+    </Draggable.Portal>
   );
 }
 
@@ -91,24 +95,24 @@ function FolderTile({
   const handleKeyDown = useKeyboardControls(() => onOpen(node.id));
 
   return (
-    <Draggable.Root
-      kind={nodeKind}
-      payload={node.id}
-      role="button"
-      tabIndex={0}
-      className={styles.Item}
-      onClick={() => onOpen(node.id)}
-      onKeyDownCapture={handleKeyDown}
-      render={
-        <Draggable.Target
-          accept={nodeKind}
-          canDrop={({ source }) => canDropInto(nodes, node.id, source.payload)}
-          onDraggableDrop={(eventDetails) => onMove(eventDetails.source.payload, node.id)}
-        />
-      }
-    >
-      <FolderIcon className={styles.Icon} />
-      <span className={styles.Label}>{node.name}</span>
+    <Draggable.Root kind={nodeKind} payload={node.id}>
+      <Draggable.Trigger
+        role="button"
+        tabIndex={0}
+        className={styles.Item}
+        onClick={() => onOpen(node.id)}
+        onKeyDownCapture={handleKeyDown}
+        render={
+          <Draggable.Target
+            accept={nodeKind}
+            canDrop={({ source }) => canDropInto(nodes, node.id, source.payload)}
+            onDraggableDrop={(eventDetails) => onMove(eventDetails.source.payload, node.id)}
+          />
+        }
+      >
+        <FolderIcon className={styles.Icon} />
+        <span className={styles.Label}>{node.name}</span>
+      </Draggable.Trigger>
       <NodePreview node={node} />
     </Draggable.Root>
   );
@@ -116,9 +120,11 @@ function FolderTile({
 
 function FileTile({ node }: { node: FileNode }) {
   return (
-    <Draggable.Root kind={nodeKind} payload={node.id} tabIndex={0} className={styles.Item}>
-      <FileIcon className={styles.Icon} />
-      <span className={styles.Label}>{node.name}</span>
+    <Draggable.Root kind={nodeKind} payload={node.id}>
+      <Draggable.Trigger tabIndex={0} className={styles.Item}>
+        <FileIcon className={styles.Icon} />
+        <span className={styles.Label}>{node.name}</span>
+      </Draggable.Trigger>
       <NodePreview node={node} />
     </Draggable.Root>
   );

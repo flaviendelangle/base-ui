@@ -16,8 +16,6 @@ import {
   dragOver,
 } from '../../../test/dnd';
 import { touchDown, touchUp } from '../../../test/syntheticPointer';
-import { dragSessionStore } from '../../utils/drag-and-drop/dragSessionStore';
-import type { DraggableTargetRecord } from './DraggableTarget';
 
 setupDragEngineTests();
 
@@ -459,33 +457,6 @@ describe('Draggable.Target', () => {
     expect(target).toHaveAttribute('data-over', 'false');
     expect(target).not.toHaveAttribute('data-drag-over');
     cancel();
-  });
-
-  it('a drop target registered under the pointer mid-drag joins the active stack', async () => {
-    // The registration-time refresh is coalesced to a microtask, one re-resolve per
-    // commit, so the new target must be in the stack once it flushes.
-    const { engine } = await renderDnd();
-    const source = createElement();
-    engine.registerSource(source, {});
-    const outer = createElement();
-    const inner = document.createElement('div');
-    outer.appendChild(inner);
-    engine.registerTarget(outer, {});
-
-    fireDrag.dragStart(source);
-    await flushRaf();
-    fireDrag.dragEnter(inner);
-    await dragOver(inner);
-
-    // Only the outer target is registered so far.
-    expect(dragSessionStore.getSnapshot()?.location.current.targets[0]?.element).toBe(outer);
-
-    engine.registerTarget(inner, {});
-    await flushRaf();
-
-    expect(dragSessionStore.getSnapshot()?.location.current.targets[0]?.element).toBe(inner);
-
-    fireDrag.drop(inner);
   });
 
   it('a hovered target disabled mid-drag leaves the stack without pointer movement, and re-enters on re-enable', async () => {
@@ -1091,48 +1062,13 @@ describe('Draggable.Target', () => {
     expect(target).not.toHaveAttribute('data-drag-over');
   });
 
-  it('keeps its payload out of another registration on the same element', async () => {
-    const otherKind = Draggable.createKind<string>('other');
-    const { engine, rerender } = await renderDnd(
-      <Draggable.Target accept={Draggable.anyKind} data-testid="target" payload="target" />,
-    );
-    const element = screen.getByTestId('target');
-    const source = createElement();
-    engine.registerSource(source, {});
-    let current: DraggableTargetRecord<string> | undefined;
-    // Registered after the Target, so it is the element's active registration.
-    engine.registerTarget(element, {
-      accept: Draggable.anyKind,
-      kind: otherKind,
-      payload: 'other',
-      onDraggableEnter: ({ currentTarget }) => {
-        current = currentTarget;
-      },
-    });
-
-    await lift(source);
-    await dragEnter(element);
-    current!.updatePayload('override');
-    await rerender(
-      <Draggable.Target accept={Draggable.anyKind} data-testid="target" payload="changed" />,
-    );
-    cancel();
-
-    await lift(source);
-    await dragEnter(element);
-    expect(current!.payload).toBe('override');
-    cancel();
-  });
-
   describe('composed onto a Draggable.Root', () => {
     it('registers both roles on a single element', async () => {
       await renderDnd(
-        <Draggable.Root
-          kind={cardKind}
-          payload={{ id: 'a' }}
-          render={<Draggable.Target accept={cardKind} />}
-        >
-          Card
+        <Draggable.Root kind={cardKind} payload={{ id: 'a' }}>
+          <Draggable.Trigger render={<Draggable.Target accept={cardKind} />}>
+            Card
+          </Draggable.Trigger>
         </Draggable.Root>,
       );
 
@@ -1143,11 +1079,9 @@ describe('Draggable.Target', () => {
 
     it('reflects the drop target drag-over state on the composed element', async () => {
       const { engine } = await renderDnd(
-        <Draggable.Root
-          kind={cardKind}
-          payload={{ id: 'a' }}
-          render={<Draggable.Target data-testid="item" accept={cardKind} />}
-        />,
+        <Draggable.Root kind={cardKind} payload={{ id: 'a' }}>
+          <Draggable.Trigger render={<Draggable.Target data-testid="item" accept={cardKind} />} />
+        </Draggable.Root>,
       );
       const source = createElement();
       engine.registerSource(source, { kind: cardKind, payload: { id: 'a' } });
@@ -1171,14 +1105,14 @@ describe('Draggable.Target', () => {
       // drop target's drag-over state must not clobber it.
       await renderDnd(
         <React.Fragment>
-          <Draggable.Root
-            kind={itemKind}
-            render={<Draggable.Target data-testid="a" accept={itemKind} />}
-          />
-          <Draggable.Root
-            kind={itemKind}
-            render={<Draggable.Target data-testid="b" accept={itemKind} />}
-          />
+          <Draggable.Root kind={itemKind}>
+            <Draggable.Trigger render={<Draggable.Target data-testid="a" accept={itemKind} />} />
+            {/* A preview, so the source settles after the drop. */}
+            <Draggable.Positioner />
+          </Draggable.Root>
+          <Draggable.Root kind={itemKind}>
+            <Draggable.Trigger render={<Draggable.Target data-testid="b" accept={itemKind} />} />
+          </Draggable.Root>
         </React.Fragment>,
       );
       const a = screen.getByTestId('a');

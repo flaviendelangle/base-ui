@@ -34,11 +34,14 @@ import {
   PREVIEW_ELEMENT_ATTRIBUTE,
   onceCleanup,
   safeCallConsumer,
+  getOrCreate,
+  runAllCleanups,
+} from './utils';
+import {
   elementFromPointIgnoring,
   getComposedParentElement,
-  getOrCreate,
-} from './utils';
-import { getClosedShadowRootsByHost } from './dropTarget';
+  holdClosedShadowRoots,
+} from './composedTree';
 import { getActiveSession } from './core/dragSession';
 import type { DragSession } from './core/dragSession';
 import {
@@ -73,8 +76,6 @@ const CHAIN_OBSERVER_OPTIONS: MutationObserverInit = {
   attributes: true,
   childList: true,
 };
-// The element the engine positions, in both preview modes. The public
-// `data-drag-preview` is on the consumer's element inside a custom preview instead.
 const PREVIEW_SELECTOR = `[${PREVIEW_ELEMENT_ATTRIBUTE}]`;
 const ELEMENT_NODE = 1;
 // Speed ramps from 0 to `maxSpeed` over this many milliseconds, so a pointer
@@ -85,6 +86,8 @@ const RAMP_UP_DURATION = 400;
 // Caps the elapsed time a frame scrolls for, so a late frame, such as in a
 // throttled tab, can't produce one oversized `scrollBy`.
 const MAX_FRAME_DELTA_MS = 64;
+// The first frame after a wake has no previous timestamp to measure from.
+const FIRST_FRAME_DELTA_MS = 16;
 
 /** Returns a scroller's parameters. Called every frame, so it sees the latest callbacks. */
 type ScrollerGetter = () => ViewportParameters<any, any>;
@@ -101,8 +104,8 @@ const state = getSharedSlot<AutoScrollerState>('registerViewport', () => ({
   engagementStart: new Map<HTMLElement, number>(),
   overflowEligible: new Set<HTMLElement>(),
   sortedScrollers: null,
-  viewportClosedRoots: new Map<Element, ShadowRoot>(),
-  loadListenerRoots: new Set<ShadowRoot>(),
+  releaseViewportClosedRoots: null,
+  loadListenerRoots: new Map<ShadowRoot, DragCleanupFn>(),
   chainMutationObserver: null,
   observedChainElements: new Set<Element>(),
   idleMutationObserver: null,
@@ -143,8 +146,8 @@ export function registerViewport<
   const release = holds.hold(element, getParameters);
   invalidateScrollerOrder();
   // A container appearing under a stationary pointer sends no input, so a parked
-  // loop would stay parked. The woken frame's input is current: the loop only parks
-  // after reading the latest input, and newer input would have woken it.
+  // loop would stay parked. The woken frame's input is current, since the loop only
+  // parks after reading the latest input and newer input would have woken it.
   wakeScrollLoop();
   if (state.scrollMonitorGetter === null) {
     const getMonitor = () => SCROLL_MONITOR_PARAMS;
@@ -266,20 +269,6 @@ function invalidateScrollerOrder(): void {
 }
 
 /**
- * Calls a consumer callback and returns `fallback` if it throws. A throwing
- * scroller loses this frame instead of aborting the shared loop for every other
- * scroller.
- */
-function safeCall<T>(
-  callbackName: 'maxSpeed' | 'getParameters' | 'onDragScroll',
-  element: Element,
-  call: () => T,
-  fallback: T,
-): T {
-  return safeCallConsumer('viewport', callbackName, element, call, fallback);
-}
-
-/**
  * Falls back to the default unless the speed is finite and non-negative. A
  * negative speed would scroll backwards and `NaN` would freeze the container,
  * both silently.
@@ -296,7 +285,13 @@ function resolveMaxSpeed(
   }
   const resolved =
     typeof maxSpeed === 'function'
-      ? safeCall('maxSpeed', element, () => maxSpeed({ input, source, element }), DEFAULT_MAX_SPEED)
+      ? safeCallConsumer(
+          'viewport',
+          'maxSpeed',
+          element,
+          () => maxSpeed({ input, source, element }),
+          DEFAULT_MAX_SPEED,
+        )
       : maxSpeed;
   return Number.isFinite(resolved) && resolved >= 0 ? resolved : DEFAULT_MAX_SPEED;
 }
@@ -305,20 +300,14 @@ const BOTH_AXES: AxisFlags = { x: true, y: true };
 
 /**
  * Orders the registered viewports inner-first and, from the same walk, observes
- * the ancestor chains of those in `doc` (see `observeChainMutations`). Also
- * indexes the closed shadow roots holding a viewport, which the composed walks
- * can't reach through their hosts.
+ * the ancestor chains of those in `doc` (see `observeChainMutations`). Also re-holds
+ * the closed shadow roots around each viewport, so a moved viewport stays reachable
+ * by the composed walks and the occlusion hit-test.
  */
 function sortAndObserveScrollers(doc: Document): HTMLElement[] {
-  const closedRoots = new Map<Element, ShadowRoot>();
-  for (const el of state.scrollers.keys()) {
-    for (let root = el.getRootNode(); isShadowRoot(root); root = root.host.getRootNode()) {
-      if (root.mode === 'closed') {
-        closedRoots.set(root.host, root);
-      }
-    }
-  }
-  state.viewportClosedRoots = closedRoots;
+  const releases = Array.from(state.scrollers.keys(), (el) => holdClosedShadowRoots(el));
+  state.releaseViewportClosedRoots?.();
+  state.releaseViewportClosedRoots = () => runAllCleanups(releases);
   const depths = new Map<HTMLElement, number>();
   const chain = new Set<Element>([doc.documentElement]);
   if (doc.body) {
@@ -332,11 +321,7 @@ function sortAndObserveScrollers(doc: Document): HTMLElement[] {
     let depth = 0;
     // The composed walk sorts a scroller inside a shadow tree deeper than its
     // light-DOM ancestors.
-    for (
-      let node: Element | null = el;
-      node !== null;
-      node = getComposedParentElement(node, closedRoots)
-    ) {
+    for (let node: Element | null = el; node !== null; node = getComposedParentElement(node)) {
       depth += 1;
       if (observed) {
         chain.add(node);
@@ -352,11 +337,10 @@ function sortAndObserveScrollers(doc: Document): HTMLElement[] {
 }
 
 /**
- * Runs one loop frame. `scrollFrame` stays set while it runs, so a wake from a
- * consumer callback is a no-op instead of scheduling a frame before this one
- * decides whether to park (see the end of `runScrollFrame`). The `catch` clears
- * the slot, because `wakeScrollLoop` returns early while it is set, and a throw
- * would otherwise stop auto-scroll for the rest of the drag.
+ * `scrollFrame` stays set while a frame runs, so a wake from a consumer callback is a
+ * no-op and the frame itself decides whether to park (see the end of `runScrollFrame`).
+ * The `catch` clears it, or `wakeScrollLoop` would keep returning early and auto-scroll
+ * would stop for the rest of the drag.
  */
 function scrollLoop(timestamp: number): void {
   try {
@@ -382,7 +366,8 @@ function runScrollFrame(timestamp: number): void {
   }
   const currentSource = session.source;
 
-  const rawDeltaMs = state.lastTimestamp > 0 ? timestamp - state.lastTimestamp : 16;
+  const rawDeltaMs =
+    state.lastTimestamp > 0 ? timestamp - state.lastTimestamp : FIRST_FRAME_DELTA_MS;
   const deltaMs = Math.min(rawDeltaMs, MAX_FRAME_DELTA_MS);
   state.lastTimestamp = timestamp;
 
@@ -408,7 +393,8 @@ function runScrollFrame(timestamp: number): void {
     if (ownerDocument(element) !== sourceDocument || getParameters === undefined) {
       continue;
     }
-    const registration = safeCall<ViewportParameters | null>(
+    const registration = safeCallConsumer<ViewportParameters | null>(
+      'viewport',
       'getParameters',
       element,
       getParameters,
@@ -540,7 +526,8 @@ function runScrollFrame(timestamp: number): void {
           input,
           element,
         );
-        const succeeded = safeCall(
+        const succeeded = safeCallConsumer(
+          'viewport',
           'onDragScroll',
           element,
           () => {
@@ -650,8 +637,10 @@ function observeChainMutations(
     observer.observe(shadowRoot, { childList: true });
     // `load` isn't composed, so the document's listener misses resources in here.
     if (!state.loadListenerRoots.has(shadowRoot)) {
-      state.loadListenerRoots.add(shadowRoot);
-      shadowRoot.addEventListener('load', wakeScrollLoop, true);
+      state.loadListenerRoots.set(
+        shadowRoot,
+        addEventListener(shadowRoot, 'load', wakeScrollLoop, true),
+      );
     }
   }
   state.observedChainElements = elements;
@@ -695,13 +684,14 @@ function stopScrollLoop(): void {
   state.observedChainElements.clear();
   state.idleMutationObserver?.disconnect();
   state.idleMutationObserver = null;
-  for (const shadowRoot of state.loadListenerRoots) {
-    shadowRoot.removeEventListener('load', wakeScrollLoop, true);
+  for (const removeLoadListener of state.loadListenerRoots.values()) {
+    removeLoadListener();
   }
   state.loadListenerRoots.clear();
   // Rebuilt, with the chain observation, on the next drag's first frame.
   invalidateScrollerOrder();
-  state.viewportClosedRoots.clear();
+  state.releaseViewportClosedRoots?.();
+  state.releaseViewportClosedRoots = null;
   resetStyleCaches();
   scrollFrame?.cancel();
 }
@@ -731,8 +721,7 @@ function dropOccludedTargets(targets: ScrollTarget[], doc: Document): ReadonlyAr
   if (!targets.some(needsHitTest)) {
     return targets;
   }
-  const closedRoots = getClosedShadowRoots();
-  const preview = state.session?.preview?.getPreviewElement()?.element ?? null;
+  const preview = state.session?.preview?.getPreviewElement() ?? null;
   // The composed ancestors of the element under each probe. There are at most two
   // probes, the raw and the reported input.
   const hitChains = new Map<DraggableInput, Set<Element>>();
@@ -744,8 +733,8 @@ function dropOccludedTargets(targets: ScrollTarget[], doc: Document): ReadonlyAr
     }
     const hitChain = getOrCreate(hitChains, probe, () => {
       const chain = new Set<Element>();
-      let node = elementFromPointIgnoring(doc, probe.clientX, probe.clientY, preview, closedRoots);
-      for (; node !== null; node = getComposedParentElement(node, closedRoots)) {
+      let node = elementFromPointIgnoring(doc, probe.clientX, probe.clientY, preview);
+      for (; node !== null; node = getComposedParentElement(node)) {
         chain.add(node);
       }
       return chain;
@@ -764,22 +753,6 @@ function dropOccludedTargets(targets: ScrollTarget[], doc: Document): ReadonlyAr
 /** The page is always under the pointer, since its probe is clamped into the viewport. */
 function needsHitTest(target: ScrollTarget): boolean {
   return target.adapter !== PAGE_SCROLLER && isProbeInRect(target);
-}
-
-/**
- * The closed shadow roots the hit-test descends into and the composed walks
- * cross: those holding a drop target and those holding a viewport.
- */
-function getClosedShadowRoots(): ReadonlyMap<Element, ShadowRoot> {
-  const targetRoots = getClosedShadowRootsByHost();
-  const viewportRoots = state.viewportClosedRoots;
-  if (viewportRoots.size === 0) {
-    return targetRoots;
-  }
-  if (targetRoots.size === 0) {
-    return viewportRoots;
-  }
-  return new Map([...targetRoots, ...viewportRoots]);
 }
 
 function refreshDragInput(eventDetails: MoveEventDetails | DropTargetChangeEventDetails): void {
@@ -806,8 +779,9 @@ function startScrollSession(session: DragSession, location: DraggableLocationHis
     // Stop with the session, including an end without `onMoveEnd`, such as a test
     // reset or an engine error after the end was latched.
     session.onEnd(stopScrollLoop),
-    // Neither changes the DOM: a resize can restyle a viewport through a media query,
-    // and a loaded image or iframe can grow a scroll extent under a still pointer.
+    // Neither changes the DOM, so the observers miss both. A resize can restyle a
+    // viewport through a media query, and a loaded image or iframe can grow a scroll
+    // extent under a still pointer.
     addEventListener(win, 'resize', refreshAutoScroll),
     addEventListener(win.document, 'load', wakeScrollLoop, { capture: true }),
   );
@@ -844,7 +818,7 @@ function createAutoScrollEventDetails(
 }
 
 interface AutoScrollerState {
-  /** Each scroll container maps to the stack of getters held against it (merged refs). */
+  /** Each scroll container's getter stack (see `createGetterStackRegistry`). */
   scrollers: Map<HTMLElement, ScrollerGetter[]>;
   /**
    * The loop's frame in the source window. Set from a wake until the loop parks
@@ -853,9 +827,9 @@ interface AutoScrollerState {
   scrollFrame: WindowAnimationFrame | null;
   scrollMonitorGetter: (() => MonitorParameters) | null;
   lastTimestamp: number;
-  /** The physical pointer; see `resolveProbes`. */
+  /** The physical pointer (see `resolveProbes`). */
   currentInput: DraggableInput | null;
-  /** The `modifiers`-constrained point the lifecycle reported; see `resolveProbes`. */
+  /** The `modifiers`-constrained point the lifecycle reported (see `resolveProbes`). */
   currentReportedInput: DraggableInput | null;
   /**
    * The drag the loop scrolls for, from the scroll monitor's `onMoveStart` until
@@ -877,10 +851,13 @@ interface AutoScrollerState {
    * Rebuilding it also rebuilds the observed chains (see `sortAndObserveScrollers`).
    */
   sortedScrollers: HTMLElement[] | null;
-  /** Closed shadow roots holding a viewport, by host. Rebuilt with `sortedScrollers`. */
-  viewportClosedRoots: Map<Element, ShadowRoot>;
-  /** Shadow roots of the chains with a `load` listener this drag (see `observeChainMutations`). */
-  loadListenerRoots: Set<ShadowRoot>;
+  /** Releases the closed shadow roots held for the viewports. Rebuilt with `sortedScrollers`. */
+  releaseViewportClosedRoots: DragCleanupFn | null;
+  /**
+   * Removes the `load` listener added to each shadow root on a chain this drag (see
+   * `observeChainMutations`).
+   */
+  loadListenerRoots: Map<ShadowRoot, DragCleanupFn>;
   /** Watches the viewports' subtrees and ancestor chains during a drag. */
   chainMutationObserver: MutationObserver | null;
   /** The elements `chainMutationObserver` watches (see `observeChainMutations`). */

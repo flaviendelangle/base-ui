@@ -10,17 +10,15 @@ import {
   resetForTests as resetDragSession,
 } from '../src/utils/drag-and-drop/core/dragSession';
 import { resetForTests as resetSyntheticSensor } from '../src/utils/drag-and-drop/synthetic/syntheticSensor';
-import { resetForTests as resetPickupRecognizer } from '../src/utils/drag-and-drop/synthetic/pickupRecognizer';
 import { resetForTests as resetDropTargets } from '../src/utils/drag-and-drop/dropTarget';
+import { resetForTests as resetComposedTree } from '../src/utils/drag-and-drop/composedTree';
 import { unlock as resetDragRootLock } from '../src/utils/drag-and-drop/synthetic/dragRootLock';
 import { unlock as resetDragCursor } from '../src/utils/drag-and-drop/synthetic/dragCursor';
 import { resetForTests as resetPostDragClick } from '../src/utils/drag-and-drop/synthetic/postDragClick';
 import { finishAllEndingPreviewsForTests } from '../src/utils/drag-and-drop/synthetic/syntheticPreview';
 import { resetForTests as resetAutoScroller } from '../src/utils/drag-and-drop/autoScroller';
-import { clearPublishedDragPreview } from '../src/utils/drag-and-drop/overlay/dragPreviewStore';
 import { runAllCleanups } from '../src/utils/drag-and-drop/utils';
 import { resetTouchTarget } from './syntheticPointer';
-import type { DragDropEventDetails, MoveEndEventDetails } from '../src/utils/drag-and-drop/types';
 
 // ---------------------------------------------------------------------------
 // Fake elements
@@ -57,10 +55,9 @@ export function registerCleanup<T extends () => void>(fn: T): T {
 }
 
 /**
- * Install the standard `afterEach` for drag engine tests: drain the cleanup queue (which
- * restores `elementFromPoint` mocks and removes `createElement()` elements), then force-end
- * any in-flight drag. Every step runs even if one throws (see `runAllCleanups`), so a broken
- * cleanup fails its own test instead of leaking engine state into later ones.
+ * Install the `afterEach` that drains the cleanup queue, then force-ends any drag in
+ * flight. Every step runs even if one throws, so a broken cleanup fails its own test
+ * instead of leaking engine state into later ones.
  */
 export function setupDragEngineTests(): void {
   afterEach(() => {
@@ -74,8 +71,8 @@ export function setupDragEngineTests(): void {
 //
 // `fireDrag` replays HTML5-style drag steps as mouse pointer gestures and points
 // `document.elementFromPoint` at the element each step names, so it can't catch hit-testing
-// bugs. Layout-dependent behavior needs a browser test (`describe.skipIf(isJSDOM)`) with raw
-// pointer events, like the synthetic sensor's "documented pointer-drag recipe" tests.
+// bugs. Layout-dependent behavior needs a browser test (`describe.skipIf(isJSDOM)`) that
+// dispatches raw pointer events.
 
 type DragEventInput = Pick<PointerEventInit, 'clientX' | 'clientY' | 'shiftKey'>;
 
@@ -182,7 +179,7 @@ export const fireDrag = {
       dragSource = null;
     });
   },
-  /** End the drag without a drop by pressing Escape, which cancels an active drag. */
+  /** Cancel the drag by pressing Escape. */
   dragEnd(): void {
     act(() => {
       if (!dragSource) {
@@ -267,7 +264,6 @@ export async function dragOver(element: Element, input?: DragEventInput): Promis
   await flushRaf();
 }
 
-/** Drop on a target. */
 export function drop(element: HTMLElement, input?: DragEventInput): void {
   fireDrag.drop(element, input);
 }
@@ -278,38 +274,26 @@ export function cancel(): void {
   fireDrag.dragEnd();
 }
 
-/**
- * Force-end any pending drag state. Runs in `setupDragEngineTests()`'s `afterEach`.
- * Every step runs even when an earlier one throws (see `setupDragEngineTests`).
- */
+/** Force-end any pending drag state. Every step runs even when an earlier one throws. */
 function resetDrag(): void {
   runAllCleanups([
-    // These update React state on still-mounted consumers (`dragging`, preview
-    // portals, the published preview), so run them in `act` to avoid the "not
-    // wrapped in act(...)" warning. A test that aborts mid-drag would otherwise
-    // leave the overlay rendering its preview.
-    () =>
-      act(() =>
-        runAllCleanups([
-          resetDragSession,
-          resetSyntheticSensor,
-          resetPickupRecognizer,
-          clearPublishedDragPreview,
-        ]),
-      ),
+    // These update React state on still-mounted consumers, such as `dragging` and
+    // the preview parts, so they run in `act`.
+    () => act(() => runAllCleanups([resetDragSession, resetSyntheticSensor])),
     // Global state `resetDragSession` doesn't clear. A test that fails mid-drag would
     // otherwise leave scrolling locked, the drag cursor set, or the next click swallowed.
     resetDragRootLock,
     resetDragCursor,
     resetPostDragClick,
-    // A dropped clone stays mounted until the next frame or its ending transition. A
-    // test that ends right after `drop()` would leave it behind, and its ancestor
-    // observer would re-home it to the body when the container is removed.
-    finishAllEndingPreviewsForTests,
+    // A dropped preview stays mounted until the next frame or its ending transition.
+    // A test that ends right after `drop()` would leave it behind.
+    () => act(finishAllEndingPreviewsForTests),
     // A test that fails mid-drag can leave the scroll monitor installed.
     resetAutoScroller,
     // Drop targets still registered on detached nodes would leak into the next test.
     resetDropTargets,
+    // So would the closed shadow roots a leaked registration holds.
+    resetComposedTree,
     () => {
       hitTarget = null;
       dragSource = null;
@@ -317,27 +301,4 @@ function resetDrag(): void {
     // Otherwise one test's touch target redirects the next test's touch and pen events.
     resetTouchTarget,
   ]);
-}
-
-/**
- * Split `onMoveEnd` into a drop-only handler and the end handler, like the
- * engine's own drop dispatch. `onDrop` runs first, only for a committed drop,
- * with the target that received it. `onMoveEnd` always runs next, even when
- * `onDrop` throws.
- */
-export function splitEnd<TPayload = unknown>(
-  onDrop: (eventDetails: DragDropEventDetails<TPayload>) => void,
-  onMoveEnd?: (eventDetails: MoveEndEventDetails<TPayload>) => void,
-): (eventDetails: MoveEndEventDetails<TPayload>) => void {
-  return (eventDetails) => {
-    try {
-      const target = eventDetails.target;
-      if (eventDetails.reason === 'drop' && target !== null) {
-        // A drop goes to the innermost target, so it is both `target` and `currentTarget`.
-        onDrop({ ...eventDetails, target, currentTarget: target });
-      }
-    } finally {
-      onMoveEnd?.(eventDetails);
-    }
-  };
 }

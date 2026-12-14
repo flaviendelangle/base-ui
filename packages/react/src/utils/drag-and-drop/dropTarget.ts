@@ -25,14 +25,8 @@ import { matchesAccept } from './dragKind';
 import { createGetterStackRegistry } from './getterStackRegistry';
 import { getSharedSlot } from './sharedState';
 import { getActiveSession } from './core/dragSession';
-import {
-  getComposedParentElement,
-  getOrCreate,
-  getShallowSnapshot,
-  onceCleanup,
-  safeCallConsumer,
-} from './utils';
-import { syncParticipantPayload } from './participantData';
+import { getComposedParentElement, holdClosedShadowRoots } from './composedTree';
+import { getOrCreate, getShallowSnapshot, onceCleanup, safeCallConsumer } from './utils';
 
 /** Marks every registered drop target for the resolution walk. Internal, not a styling hook. */
 const DROP_TARGET_ATTR = 'data-base-ui-drop-target';
@@ -49,7 +43,10 @@ interface TargetDragData {
   value: unknown;
 }
 
-/** One drag's `dragData` per registration. The lifecycle creates one per drag. */
+/**
+ * Each registration's `dragData`, keyed by {@link getRegistrationKey}. The lifecycle
+ * creates one per drag.
+ */
 export type DropTargetDragData = WeakMap<object, TargetDragData>;
 
 /** The registration a record was resolved from. */
@@ -66,23 +63,15 @@ interface RecordRegistration {
 interface DropTargetState {
   /** Each registered target element's stack of parameter getters (see `getterStackRegistry`). */
   registry: Map<Element, DropTargetGetter[]>;
-  /** Registered targets and draggables per shadow root (see {@link retainShadowRoots}). */
+  /** Registered targets and draggables per shadow root (see {@link holdShadowRoots}). */
   shadowRoots: Map<ShadowRoot, number>;
-  /**
-   * The shadow roots each registered element was counted against, so the release
-   * decrements what the retain incremented even if the node has since moved.
-   */
-  retainedRoots: WeakMap<Element, ShadowRoot[]>;
-  /**
-   * Closed shadow roots indexed by host for pointer hit-testing, kept in sync
-   * with `shadowRoots`. Open roots don't need it, since `host.shadowRoot` reaches them.
-   */
-  shadowRootsByHost: Map<Element, ShadowRoot>;
+  /** Releases the shadow roots each registered target was counted against. */
+  retainedRoots: WeakMap<Element, DragCleanupFn>;
   /** Told when a root joins or leaves `shadowRoots` (see {@link trackRegisteredShadowRoots}). */
   shadowRootChangeListeners: Set<ShadowRootChangeListener>;
   /**
-   * The key each registration's payload and `dragData` are stored under, per
-   * element and getter (see {@link getRegistrationKey}).
+   * The key each registration's `dragData` is stored under, per element and getter
+   * (see {@link getRegistrationKey}).
    */
   registrationKeys: WeakMap<Element, WeakMap<DropTargetGetter, object>>;
   recordRegistrations: WeakMap<DraggableTargetRecord, RecordRegistration>;
@@ -98,8 +87,7 @@ interface DropTargetState {
 const state = getSharedSlot<DropTargetState>('dropTarget', () => ({
   registry: new Map<Element, DropTargetGetter[]>(),
   shadowRoots: new Map<ShadowRoot, number>(),
-  retainedRoots: new WeakMap<Element, ShadowRoot[]>(),
-  shadowRootsByHost: new Map<Element, ShadowRoot>(),
+  retainedRoots: new WeakMap<Element, DragCleanupFn>(),
   shadowRootChangeListeners: new Set<ShadowRootChangeListener>(),
   registrationKeys: new WeakMap<Element, WeakMap<DropTargetGetter, object>>(),
   recordRegistrations: new WeakMap<DraggableTargetRecord, RecordRegistration>(),
@@ -110,77 +98,52 @@ const holds = createGetterStackRegistry<Element, DropTargetGetter>({
   entries: state.registry,
   onFirstAdd: (element) => {
     element.setAttribute(DROP_TARGET_ATTR, '');
-    state.retainedRoots.set(element, retainShadowRoots(element));
+    state.retainedRoots.set(element, holdShadowRoots(element));
   },
-  // Runs before `beforeDelete`, so the stack the caller refreshes there already
-  // excludes this element.
   onLastRemove: (element) => {
     element.removeAttribute(DROP_TARGET_ATTR);
-    releaseShadowRoots(state.retainedRoots.get(element) ?? []);
+    state.retainedRoots.get(element)?.();
     state.retainedRoots.delete(element);
   },
 });
 
 /**
  * Ref-count each shadow root a target or draggable lives in, ancestor roots included,
- * so walks and the sensor read the set in O(1) instead of walking every registration.
- * Returns the roots counted, for {@link releaseShadowRoots}.
+ * for {@link trackRegisteredShadowRoots}, and hold its closed ones so composed walks
+ * cross their slots. Returns the release, which undoes what was counted even if the
+ * node has since moved.
  *
  * `scroll` doesn't compose, so the sensor binds one listener per root. A count, not
  * a set, because one root holds many registrations and only the last to leave retires it.
  */
-function retainShadowRoots(element: Element): ShadowRoot[] {
+export function holdShadowRoots(element: Element): DragCleanupFn {
+  const releaseClosedRoots = holdClosedShadowRoots(element);
   const roots: ShadowRoot[] = [];
-  let root = element.getRootNode();
-  while (isShadowRoot(root)) {
+  for (let root = element.getRootNode(); isShadowRoot(root); root = root.host.getRootNode()) {
     roots.push(root);
     const count = state.shadowRoots.get(root) ?? 0;
     state.shadowRoots.set(root, count + 1);
     if (count === 0) {
-      if (root.mode === 'closed') {
-        state.shadowRootsByHost.set(root.host, root);
-      }
       for (const listener of state.shadowRootChangeListeners) {
         listener(root, true);
       }
     }
-    root = root.host.getRootNode();
   }
-  return roots;
-}
-
-function releaseShadowRoots(retained: ShadowRoot[]): void {
-  for (const root of retained) {
-    // Every root in `retained` was counted by the matching retain.
-    const count = state.shadowRoots.get(root)!;
-    if (count === 1) {
-      state.shadowRoots.delete(root);
-      state.shadowRootsByHost.delete(root.host);
-      for (const listener of state.shadowRootChangeListeners) {
-        listener(root, false);
+  return onceCleanup(() => {
+    releaseClosedRoots();
+    for (const root of roots) {
+      // Every root in `roots` was counted above.
+      const count = state.shadowRoots.get(root)!;
+      if (count === 1) {
+        state.shadowRoots.delete(root);
+        for (const listener of state.shadowRootChangeListeners) {
+          listener(root, false);
+        }
+      } else {
+        state.shadowRoots.set(root, count - 1);
       }
-    } else {
-      state.shadowRoots.set(root, count - 1);
     }
-  }
-}
-
-/**
- * Count the shadow roots a draggable lives in, so pickup walks find it through a
- * closed root's slot (see `getComposedParentElement`). Returns the release.
- */
-export function holdShadowRoots(element: Element): DragCleanupFn {
-  const roots = retainShadowRoots(element);
-  return onceCleanup(() => releaseShadowRoots(roots));
-}
-
-/**
- * Closed shadow roots holding a registered target or draggable, indexed by host for
- * composed walks and hit-testing. The index changes only when the registered root set
- * changes, so drag frames can reuse it.
- */
-export function getClosedShadowRootsByHost(): ReadonlyMap<Element, ShadowRoot> {
-  return state.shadowRootsByHost;
+  });
 }
 
 /**
@@ -218,9 +181,9 @@ export function trackRegisteredShadowRoots(
 }
 
 /**
- * The key a registration's payload and `dragData` are stored under. Not the getter
- * alone: cells sharing `() => cellParameters` each need their own state, and
- * unregistering one must not reset the others.
+ * The key a registration's `dragData` is stored under. Not the getter alone, since
+ * cells sharing `() => cellParameters` each need their own data, and unregistering
+ * one must not reset the others.
  */
 function getRegistrationKey(element: Element, getParameters: DropTargetGetter): object {
   const keys = getOrCreate(state.registrationKeys, element, () => new WeakMap());
@@ -229,7 +192,7 @@ function getRegistrationKey(element: Element, getParameters: DropTargetGetter): 
 
 /**
  * Drop the key once `element` no longer holds `getParameters`, so registering the
- * pair again starts from the declared payload.
+ * pair again starts with no `dragData`.
  */
 function releaseRegistrationKey(element: Element, getParameters: DropTargetGetter): void {
   if (!state.registry.get(element)?.includes(getParameters)) {
@@ -253,9 +216,9 @@ export function registerTarget<
 ): DragCleanupFn {
   if (process.env.NODE_ENV !== 'production') {
     // An omitted `accept` silently takes every drag and hands foreign payloads to
-    // handlers typed for its own. A throw, from the getter or a plain-JS `accept`
-    // getter, is swallowed: this dev-only check must not break registration, and the
-    // dispatch path already reports it.
+    // handlers typed for its own. A throw from the getter, or from a plain-JS `accept`
+    // getter, is swallowed. This dev-only check must not break registration, and
+    // dispatch already reports it.
     let missingAccept = false;
     let hasKind = false;
     try {
@@ -268,7 +231,7 @@ export function registerTarget<
       // Reported on dispatch.
     }
     if (missingAccept) {
-      // Only reachable from plain JS or a cast: the types require `accept`, and
+      // Only reachable from plain JS or a cast, since the types require `accept` and
       // `Draggable.Target` always passes one.
       if (hasKind) {
         warn(
@@ -292,18 +255,17 @@ export function registerTarget<
   holds.add(element, getParameters);
 
   // A virtualizer can replace the hovered target's node mid-drag, so re-resolve the
-  // stack to let the new node enter it. Runs on every registration: an element that
-  // re-registers from its own `onDraggableLeave` keeps its entry but must still
+  // stack to let the new node enter it. Runs on every registration, since an element
+  // that re-registers from its own `onDraggableLeave` keeps its entry but must still
   // rejoin the stack before the next pointer update.
   getActiveSession()?.scheduleTargetRefresh(null, true);
 
   return onceCleanup(() => {
     try {
-      // The session can still read the registration of an element that leaves the
-      // registry, to deliver a leave it is owed.
-      holds.remove(element, getParameters, () => {
-        getActiveSession()?.releaseTarget(element, getParameters);
-      });
+      // Removed first, so the refresh the session runs no longer resolves this hold.
+      if (holds.remove(element, getParameters)) {
+        getActiveSession()?.releaseTarget(element);
+      }
     } finally {
       releaseRegistrationKey(element, getParameters);
     }
@@ -318,30 +280,14 @@ export function resetForTests(): void {
   for (const element of state.registry.keys()) {
     element.removeAttribute(DROP_TARGET_ATTR);
   }
-  // Cleared in place: `holds` keeps a reference to this map.
+  // Cleared in place, since `holds` keeps a reference to this map.
   state.registry.clear();
   state.shadowRoots.clear();
-  state.retainedRoots = new WeakMap<Element, ShadowRoot[]>();
-  state.shadowRootsByHost.clear();
+  state.retainedRoots = new WeakMap<Element, DragCleanupFn>();
   state.shadowRootChangeListeners.clear();
   state.recordRegistrations = new WeakMap<DraggableTargetRecord, RecordRegistration>();
   state.registrationSnapshots = new WeakMap<AnyDropTargetParameters, AnyDropTargetParameters>();
   state.registrationKeys = new WeakMap<Element, WeakMap<DropTargetGetter, object>>();
-}
-
-type ConsumerCallbackName = 'canDrop' | 'snap' | 'getParameters';
-
-/**
- * A throwing callback costs only its own target, for this dispatch, so one buggy
- * target can't break resolution for the rest.
- */
-function safeCall<T>(
-  callbackName: ConsumerCallbackName,
-  element: Element,
-  call: () => T,
-  fallback: T,
-): T {
-  return safeCallConsumer('drop target', callbackName, element, call, fallback);
 }
 
 /**
@@ -366,19 +312,6 @@ function getTargetDragData(
     dragData.set(registrationKey, data);
   }
   return data;
-}
-
-/** Apply committed payload props, including changes between drags. */
-export function syncDropTargetPayload(
-  element: Element | null,
-  getParameters: DropTargetGetter,
-  kind: symbol | undefined,
-  payload: unknown,
-): void {
-  if (!element) {
-    return;
-  }
-  syncParticipantPayload(getRegistrationKey(element, getParameters), kind, payload);
 }
 
 /** Internal registration hook that captures geometry before consumers can mutate the layout. */
@@ -423,19 +356,25 @@ function resolveDropTargetOutcome(
   if (registration == null || registration.disabled) {
     return null;
   }
-  // Cheap kind filter first: this runs per walked target per frame, and most fail here.
+  // Cheap kind filter first, since this runs per walked target per frame and most fail here.
   const source = feedback.source;
   if (!matchesAccept(registration.accept, source)) {
     return null;
   }
-  // The point readers measure lazily, and the record reuses them, so a point
-  // `canDrop` reads isn't measured again.
+  // The readers pass this context to `snap`, so it gets them after they're built. The
+  // record reuses them, so a point `canDrop` reads isn't measured again.
   const fullFeedback = { ...feedback, element } as DraggableTargetResolutionContext;
   const pointReaders = createLocalPointReaders(element, fullFeedback, registration.snap);
   Object.assign(fullFeedback, pointReaders);
 
   const canDropVerdict = registration.canDrop
-    ? safeCall('canDrop', element, () => registration.canDrop!(fullFeedback), false)
+    ? safeCallConsumer(
+        'drop target',
+        'canDrop',
+        element,
+        () => registration.canDrop!(fullFeedback),
+        false,
+      )
     : true;
 
   if (canDropVerdict === 'reject') {
@@ -446,17 +385,25 @@ function resolveDropTargetOutcome(
   }
 
   const kind = registration.kind?.id;
-  const registrationKey = getRegistrationKey(element, getRegistration);
-  const payloadState = syncParticipantPayload(registrationKey, kind, registration.payload);
-  const data = getTargetDragData(dragData, registrationKey, kind);
+  const data = getTargetDragData(dragData, getRegistrationKey(element, getRegistration), kind);
+  let payload = registration.payload;
   const record: DraggableTargetRecord = {
     element,
     kind,
+    // Read through, so a changed `payload` reaches records already handed out. Once
+    // the getter throws or the kind changes, returns the last value this record read.
     get payload() {
-      return payloadState.payload;
-    },
-    updatePayload(nextPayload) {
-      payloadState.update(nextPayload);
+      const latest = safeCallConsumer(
+        'drop target',
+        'getParameters',
+        element,
+        getRegistration,
+        null,
+      );
+      if (latest != null && latest.kind?.id === kind) {
+        payload = latest.payload;
+      }
+      return payload;
     },
     get dragData() {
       return data.value;
@@ -490,11 +437,11 @@ function snapAxis(value: number, steps: number | undefined): number {
 type DropTargetFeedback = Pick<DraggableTargetResolutionContext, 'input' | 'source'>;
 
 /**
- * Builds the record's local-point readers. They share one `getBoundingClientRect()`, taken
- * on the first read rather than per resolved target per frame, and `snap` runs at most once.
- * The pointer is fixed at resolution but the rect isn't, so a record read after its frame
- * pairs the old pointer with the current rect. The grab offset is captured now because a
- * record can outlive its drag.
+ * The readers share one `getBoundingClientRect()`, taken on the first read rather than
+ * per resolved target per frame, and `snap` runs at most once. The pointer is fixed at
+ * resolution but the rect isn't, so a record read after its frame pairs the old pointer
+ * with the current rect. The grab offset is captured now because a record can outlive
+ * its drag.
  */
 function createLocalPointReaders(
   element: Element,
@@ -507,8 +454,8 @@ function createLocalPointReaders(
   let rect: DOMRect | null = null;
   function localPoint(offsetX: number, offsetY: number): DraggableTargetLocalPoint {
     rect ??= element.getBoundingClientRect();
-    // Zero on an axis with no extent (an empty or detached element) instead of
-    // dividing by zero.
+    // Zero on an axis with no extent, such as an empty or detached element, instead
+    // of dividing by zero.
     return {
       x: rect.width === 0 ? 0 : (clientX - offsetX - rect.left) / rect.width,
       y: rect.height === 0 ? 0 : (clientY - offsetY - rect.top) / rect.height,
@@ -528,7 +475,7 @@ function createLocalPointReaders(
       stepsResolved = true;
       steps =
         typeof snap === 'function'
-          ? safeCall('snap', element, () => snap(context), undefined)
+          ? safeCallConsumer('drop target', 'snap', element, () => snap(context), undefined)
           : snap;
     }
     return steps;
@@ -538,8 +485,8 @@ function createLocalPointReaders(
   const getSnappedLocalPoint = (
     options?: DraggableTargetSnappedLocalPointOptions,
   ): DraggableTargetLocalPoint => {
-    // Documented fallback: with no session at resolution there is no grab offset,
-    // so `'source'` anchors on the pointer.
+    // With no session at resolution there is no grab offset, so `'source'` falls
+    // back to the pointer, as documented.
     const anchor = options?.anchor === 'source' && grabOffset !== null ? 'source' : 'pointer';
     let memo = snappedMemos[anchor];
     if (memo === undefined) {
@@ -573,20 +520,15 @@ export function getDropTargetsOver(
 ): DraggableTargetRecord[] {
   const result: DraggableTargetRecord[] = [];
 
-  for (
-    let node = target;
-    node !== null;
-    node = getComposedParentElement(node, state.shadowRootsByHost)
-  ) {
-    // Check the attribute, not the registry. An unregistering target loses the
-    // attribute first, so the refresh that delivers its leave already excludes it.
+  for (let node = target; node !== null; node = getComposedParentElement(node)) {
     if (!node.hasAttribute(DROP_TARGET_ATTR)) {
       continue;
     }
     // Malformed parameters, such as a non-kind `accept` from plain JS, can throw
     // too. Uncontained, that would repeat every frame and leave the drag stuck.
     const element = node;
-    const outcome = safeCall(
+    const outcome = safeCallConsumer(
+      'drop target',
       'getParameters',
       element,
       () => resolveDropTargetOutcome(element, feedback, dragData),
@@ -608,10 +550,25 @@ export function getDropTargetsOver(
 export type DropTargetEventName = keyof DropTargetEventReasonMap & keyof DropTargetParameters;
 
 /**
- * Delivers `eventName` through the element's active registration, or through `fallback`
- * (the hover ledger's retained one) once it has unregistered. A drop uses the registration
- * that resolved the record, since the source's `onMoveEnd` runs first and may unmount the
- * target. The handler gets its own record as `currentTarget`; `target` stays the innermost.
+ * The registration `record`'s enter goes through. That's the element's active one or,
+ * when it has none and `released` is set, the one that resolved the record.
+ */
+export function getEnterRegistration(
+  record: DraggableTargetRecord,
+  released: boolean,
+): DropTargetGetter | undefined {
+  return (
+    holds.getActive(record.element) ??
+    (released ? state.recordRegistrations.get(record)?.getParameters : undefined)
+  );
+}
+
+/**
+ * Delivers `eventName` through the element's active registration. Once the element has
+ * unregistered, `fallback` is the one that got its enter. A drop uses the registration
+ * that resolved the record, since the source's `onMoveEnd` runs first and may unmount
+ * the target. The handler gets its own record as `currentTarget`, and `target` stays
+ * the innermost.
  */
 export function dispatchToDropTarget<K extends DropTargetEventName>(
   record: DraggableTargetRecord,
@@ -629,7 +586,13 @@ export function dispatchToDropTarget<K extends DropTargetEventName>(
     return;
   }
   // A throwing getter costs this target its event without unwinding the dispatch.
-  const registration = safeCall('getParameters', record.element, getRegistration, null);
+  const registration = safeCallConsumer(
+    'drop target',
+    'getParameters',
+    record.element,
+    getRegistration,
+    null,
+  );
   if (registration == null) {
     return;
   }

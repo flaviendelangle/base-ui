@@ -1,6 +1,5 @@
 import * as React from 'react';
 import { describe, it, expect, vi } from 'vitest';
-import { act } from '@mui/internal-test-utils';
 import { firePointer, isJSDOM } from '#test-utils';
 import { createDndRenderer } from '../../../test/dndEngine';
 import {
@@ -11,7 +10,6 @@ import {
   dragOver,
 } from '../../../test/dnd';
 import { dragSessionStore } from '../../utils/drag-and-drop/dragSessionStore';
-import { dragPreviewStore } from '../../utils/drag-and-drop/overlay/dragPreviewStore';
 import { getRegistration } from '../../utils/drag-and-drop/draggableRegistry';
 import { useManager } from './useManager';
 import type { DraggableManager } from '../../utils/drag-and-drop/registrationTypes';
@@ -171,15 +169,6 @@ describe('engine.registerSource', () => {
     expect(dragSessionStore.getSnapshot()).toBeNull();
   });
 
-  it('cleanup is safe to call twice', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const cleanup = engine.registerSource(el, {});
-    cleanup();
-    cleanup();
-    expect(el.style.touchAction).toBe('');
-  });
-
   // A closed root hides `assignedSlot`, so pickup must find the slot another way.
   it.each([
     { name: 'an open shadow root', mode: 'open' as const, withHandle: false },
@@ -250,15 +239,15 @@ describe('engine.registerSource', () => {
     expect(onOuterStart.mock.calls[0][0].source.element).toBe(outer);
   });
 
-  it('keeps the source marked as dragging through the drop handlers when the preview has no element', async () => {
+  it('keeps the source marked as dragging through the drop handlers', async () => {
     // A preview with an element settles onto the source and keeps `[data-dragging]`
-    // until it has. One without an element must keep it through the drop handlers,
+    // until it has. A source without one must keep it through the drop handlers,
     // so a rule that resizes or hides the source applies while they measure.
     const { engine } = await renderDnd();
     const source = createElement();
     const target = createElement();
     let draggingDuringDrop: boolean | undefined;
-    engine.registerSource(source, { preview: { disabled: true } });
+    engine.registerSource(source, {});
     engine.registerTarget(target, {
       onDraggableDrop() {
         draggingDuringDrop = source.hasAttribute('data-dragging');
@@ -272,23 +261,6 @@ describe('engine.registerSource', () => {
 
     expect(draggingDuringDrop).toBe(true);
     expect(source).not.toHaveAttribute('data-dragging');
-  });
-
-  it('releases the published preview content when the drag ends', async () => {
-    // The overlay renders whatever the store holds. Content left there after the
-    // drag would keep its detached host in memory until the next pickup.
-    const { engine } = await renderDnd();
-    const source = createElement();
-    engine.registerSource(source, { preview: { render: () => 'chip' } });
-
-    fireDrag.dragStart(source);
-    await flushRaf();
-    expect(dragPreviewStore.getSnapshot()).not.toBe(null);
-
-    act(() => {
-      engine.cancelDrag();
-    });
-    expect(dragPreviewStore.getSnapshot()).toBe(null);
   });
 
   // A virtualizer or a cross-list move can remount the dragged row as a new node.
@@ -341,25 +313,6 @@ describe('engine.registerSource', () => {
       expect(other).not.toHaveAttribute('data-dragging');
     },
   );
-
-  it('keeps an imperatively updated payload throughout the drag', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const payload = { key: 'value' };
-    const onMove = vi.fn();
-    engine.registerSource(el, {
-      payload: { key: 'initial' },
-      onMoveStart: ({ source }) => source.updatePayload(payload),
-      onMove,
-    });
-
-    fireDrag.dragStart(el);
-    await flushRaf();
-    await dragOver(el, { clientX: 40, clientY: 40 });
-    await dragOver(el, { clientX: 80, clientY: 80 });
-
-    expect(onMove.mock.lastCall?.[0].source.payload).toBe(payload);
-  });
 
   it('keeps a function payload as data', async () => {
     const { engine } = await renderDnd();

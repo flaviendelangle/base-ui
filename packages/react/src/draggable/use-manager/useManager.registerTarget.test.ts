@@ -31,15 +31,6 @@ const slotKind = Draggable.createKind('card-slot');
 describe('engine.registerTarget', () => {
   const { renderDnd } = createDndRenderer();
 
-  it('sets the internal drop target marker on the element and removes it on cleanup', async () => {
-    const { engine } = await renderDnd();
-    const el = createElement();
-    const cleanup = engine.registerTarget(el, {});
-    expect(el.getAttribute('data-base-ui-drop-target')).toBe('');
-    cleanup();
-    expect(el.hasAttribute('data-base-ui-drop-target')).toBe(false);
-  });
-
   it.each([
     ['canDrop returning false', { canDrop: () => false }],
     ['disabled', { disabled: true }],
@@ -277,27 +268,6 @@ describe('engine.registerTarget', () => {
     expect(observedKind).toBe(cardKind.id);
   });
 
-  it('attaches a value payload to the target record', async () => {
-    const { engine } = await renderDnd();
-    const source = createElement();
-    const target = createElement();
-    const onDrop = vi.fn();
-    engine.registerSource(source, {});
-    engine.registerTarget(target, {
-      payload: { targetKey: 'targetValue' },
-      onDraggableDrop: onDrop,
-    });
-
-    fireDrag.dragStart(source);
-    await flushRaf();
-    fireDrag.dragEnter(target);
-    await dragOver(target);
-    fireDrag.drop(target);
-    await flushRaf();
-
-    expect(onDrop.mock.calls[0][0].currentTarget.payload).toEqual({ targetKey: 'targetValue' });
-  });
-
   it('keeps a function payload as data instead of invoking it', async () => {
     const { engine } = await renderDnd();
     const source = createElement();
@@ -318,13 +288,15 @@ describe('engine.registerTarget', () => {
     expect(command).not.toHaveBeenCalled();
   });
 
-  // A falsy static value survives instead of being replaced by a stand-in.
+  // The record holds the declared value itself. A falsy one survives instead of
+  // being replaced by a stand-in.
   it.each([
-    ['a number', 0],
-    ['an empty string', ''],
-    ['false', false],
-    ['null', null],
-  ])('attaches %s target payload as-is', async (_label, value) => {
+    { name: 'an object', value: { targetKey: 'targetValue' } },
+    { name: 'a number', value: 0 },
+    { name: 'an empty string', value: '' },
+    { name: 'false', value: false },
+    { name: 'null', value: null },
+  ])('attaches $name target payload as-is', async ({ value }) => {
     const { engine } = await renderDnd();
     const source = createElement();
     const target = createElement();
@@ -726,32 +698,6 @@ describe('engine.registerTarget', () => {
     });
   });
 
-  it('crosses shadow-DOM boundaries when collecting drop targets', async () => {
-    // The walker must climb out of the shadow root via the host to find `outer`.
-    const { engine } = await renderDnd();
-    const outer = createElement();
-    const host = document.createElement('div');
-    outer.appendChild(host);
-    const shadow = host.attachShadow({ mode: 'open' });
-    const inner = document.createElement('div');
-    inner.style.width = '50px';
-    inner.style.height = '50px';
-    shadow.appendChild(inner);
-
-    const source = createElement();
-    const onDraggableEnter = vi.fn();
-    engine.registerSource(source, {});
-    engine.registerTarget(outer, { onDraggableEnter });
-
-    fireDrag.dragStart(source);
-    await flushRaf();
-    await dragOver(inner);
-
-    expect(onDraggableEnter).toHaveBeenCalledTimes(1);
-    const details = onDraggableEnter.mock.calls[0][0];
-    expect(details.location.current.targets[0].element).toBe(outer);
-  });
-
   it('collects ancestor drop targets when the inner target is a direct child of a shadow root', async () => {
     // A direct child of a shadow root has `parentElement === null`, so the walk
     // must cross out through the host instead of stopping.
@@ -988,6 +934,79 @@ describe('engine.registerTarget', () => {
     expect(onDropB).not.toHaveBeenCalled();
   });
 
+  it('sends the leave to the merged-ref hold that got the enter when both holds unregister mid-round', async () => {
+    const { engine } = await renderDnd();
+    const source = createElement();
+    const outer = createElement();
+    const inner = document.createElement('div');
+    outer.appendChild(inner);
+    const enterA = vi.fn();
+    const leaveA = vi.fn();
+    const enterB = vi.fn();
+    const leaveB = vi.fn();
+    engine.registerSource(source, {});
+    const cleanupA = engine.registerTarget(outer, {
+      onDraggableEnter: enterA,
+      onDraggableLeave: leaveA,
+    });
+    const cleanupB = engine.registerTarget(outer, {
+      onDraggableEnter: enterB,
+      onDraggableLeave: leaveB,
+    });
+    // Both release inside the fan-out, so no refresh runs between them.
+    engine.registerTarget(inner, {
+      onDraggableEnter: () => {
+        cleanupB();
+        cleanupA();
+      },
+    });
+
+    fireDrag.dragStart(source);
+    await flushRaf();
+    await dragEnter(outer);
+    expect(enterB).toHaveBeenCalledTimes(1);
+    expect(enterA).not.toHaveBeenCalled();
+
+    await dragEnter(inner);
+
+    expect(leaveB).toHaveBeenCalledTimes(1);
+    expect(leaveA).not.toHaveBeenCalled();
+  });
+
+  it('sends the leave to the merged-ref hold promoted before the enter when it unregisters from that enter', async () => {
+    const { engine } = await renderDnd();
+    const source = createElement();
+    const outer = createElement();
+    const inner = document.createElement('div');
+    outer.appendChild(inner);
+    const leaveA = vi.fn();
+    const enterB = vi.fn();
+    const leaveB = vi.fn();
+    engine.registerSource(source, {});
+    let cleanupA = () => {};
+    const enterA = vi.fn(() => cleanupA());
+    cleanupA = engine.registerTarget(outer, {
+      onDraggableEnter: enterA,
+      onDraggableLeave: leaveA,
+    });
+    // B resolves the outer record, then unregisters before the outer enter, promoting A.
+    const cleanupB = engine.registerTarget(outer, {
+      onDraggableEnter: enterB,
+      onDraggableLeave: leaveB,
+    });
+    engine.registerTarget(inner, { onDraggableEnter: () => cleanupB() });
+
+    fireDrag.dragStart(source);
+    await flushRaf();
+    await dragEnter(inner);
+    await act(async () => Promise.resolve());
+
+    expect(enterA).toHaveBeenCalledTimes(1);
+    expect(enterB).not.toHaveBeenCalled();
+    expect(leaveA).toHaveBeenCalledTimes(1);
+    expect(leaveB).not.toHaveBeenCalled();
+  });
+
   describe('lifecycle guards', () => {
     it('still delivers onDrop when the source onMoveEnd unregisters the target mid-end', async () => {
       const { engine } = await renderDnd();
@@ -1047,9 +1066,9 @@ describe('engine.registerTarget', () => {
     });
 
     it('keeps a registration a leave handler re-creates on the same element', async () => {
-      // A target remounting from its own `onDraggableLeave` re-registers while the
-      // retiring entry is still in the registry. Deleting the new hold with that
-      // entry would leave a target that never resolves again.
+      // A target remounting from its own `onDraggableLeave` re-registers while its
+      // unregister is still running. Losing the new hold would leave a target that
+      // never resolves again.
       const { engine } = await renderDnd();
       const source = createElement();
       const target = createElement({ top: 200, height: 100 });
@@ -1231,6 +1250,33 @@ describe('engine.registerTarget', () => {
     expect(leavePayloads).toEqual(['latest']);
   });
 
+  it('a drop target registered under the pointer mid-drag joins the active stack', async () => {
+    // The registration-time refresh is coalesced to a microtask, one re-resolve per
+    // commit, so the new target must be in the stack once it flushes.
+    const { engine } = await renderDnd();
+    const source = createElement();
+    engine.registerSource(source, {});
+    const outer = createElement();
+    const inner = document.createElement('div');
+    outer.appendChild(inner);
+    engine.registerTarget(outer, {});
+
+    fireDrag.dragStart(source);
+    await flushRaf();
+    fireDrag.dragEnter(inner);
+    await dragOver(inner);
+
+    // Only the outer target is registered so far.
+    expect(dragSessionStore.getSnapshot()?.location.current.targets[0]?.element).toBe(outer);
+
+    engine.registerTarget(inner, {});
+    await flushRaf();
+
+    expect(dragSessionStore.getSnapshot()?.location.current.targets[0]?.element).toBe(inner);
+
+    fireDrag.drop(inner);
+  });
+
   it('coalesces the mid-drag refresh when a non-hovered target unregisters', async () => {
     const { engine } = await renderDnd();
     const source = createElement();
@@ -1258,8 +1304,8 @@ describe('engine.registerTarget', () => {
     await Promise.resolve();
     expect(canDrop.mock.calls.length).toBeGreaterThan(callsBefore);
 
-    // A hovered target's unregister still refreshes synchronously, because its
-    // leave must dispatch while the registration is still readable.
+    // A hovered target's unregister still refreshes synchronously, so its leave
+    // goes out without waiting for a pointer event.
     expect(onDraggableLeave).not.toHaveBeenCalled();
     unregisterHovered();
     expect(onDraggableLeave).toHaveBeenCalledTimes(1);
@@ -1303,8 +1349,39 @@ describe('engine.registerTarget', () => {
       dragSessionStore.getSnapshot()?.location.current.targets.map((record) => record.element),
     ).toEqual([inner]);
     // The outer's registry entry is gone before the deferred round runs, so its
-    // owed leave depends on the retiring getter being held back.
+    // owed leave goes through the registration that got its enter.
     expect(outerOnDragLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends neither enter nor leave to a target unregistered in the same round before its enter', async () => {
+    const { engine } = await renderDnd();
+    const source = createElement();
+    const outer = createElement();
+    const inner = document.createElement('div');
+    outer.appendChild(inner);
+
+    engine.registerSource(source, {});
+    const outerEnter = vi.fn();
+    const outerLeave = vi.fn();
+    const unregisterOuter = engine.registerTarget(outer, {
+      onDraggableEnter: outerEnter,
+      onDraggableLeave: outerLeave,
+    });
+    const innerEnter = vi.fn(() => unregisterOuter());
+    engine.registerTarget(inner, { onDraggableEnter: innerEnter });
+
+    fireDrag.dragStart(source);
+    await flushRaf();
+    // One round enters both, innermost first, so the outer unregisters before its enter.
+    await dragEnter(inner);
+    expect(innerEnter).toHaveBeenCalledTimes(1);
+    await act(async () => Promise.resolve());
+
+    expect(
+      dragSessionStore.getSnapshot()?.location.current.targets.map((record) => record.element),
+    ).toEqual([inner]);
+    expect(outerEnter).not.toHaveBeenCalled();
+    expect(outerLeave).not.toHaveBeenCalled();
   });
 
   it('warns in development when kind is declared without accept', async () => {

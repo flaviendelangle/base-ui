@@ -1,6 +1,5 @@
-import { INTERACTIVE_ELEMENT_SELECTOR } from '../../floating-ui-react/utils/constants';
-import { getComposedParentElement } from './utils';
-import { getClosedShadowRootsByHost } from './dropTarget';
+import { INTERACTIVE_ELEMENT_SELECTOR } from '../popups/constants';
+import { getComposedParentElement } from './composedTree';
 
 // Extends the shared focus selector with native controls that handle their own
 // pointer gestures, and with ARIA widgets that may lack a native focusable element.
@@ -31,11 +30,10 @@ function someNodeBelow(
   pickupNode: Element,
   test: (node: Element) => boolean,
 ): boolean {
-  const closedRoots = getClosedShadowRootsByHost();
   for (
     let node: Element | null = target;
     node !== null && node !== pickupNode;
-    node = getComposedParentElement(node, closedRoots)
+    node = getComposedParentElement(node)
   ) {
     if (test(node)) {
       return true;
@@ -58,9 +56,10 @@ export function hasInteractiveAncestorWithin(target: Element, pickupNode: Elemen
 
 /**
  * Whether an element between the press target and `pickupNode` holds capture for
- * `pointerId`, meaning a nested widget claimed the gesture (such as a scroll-area thumb,
- * which has no interactive role). Pass `includeTarget: false` for touch and pen: they
- * implicitly capture the press target, so its capture can't tell a widget from the browser.
+ * `pointerId`, meaning a nested widget claimed the gesture. This catches widgets without
+ * an interactive role, such as a scroll-area thumb. Pass `includeTarget: false` for touch
+ * and pen, which implicitly capture the press target, so its capture can't tell a widget
+ * from the browser.
  */
 export function hasCapturingAncestorWithin(
   target: Element,
